@@ -43,6 +43,12 @@ def marriage_prediction_data(payload: PredictionPeriodsRequest):
     return get_marriage_prediction_data(payload)
 
 
+@router.post("/api/prediction-data", dependencies=[Depends(auth)])
+def generic_prediction_data(payload: PredictionPeriodsRequest):
+    """Return prediction summary and significator details for any selected bhava."""
+    return get_prediction_data(payload)
+
+
 @router.post("/api/child-birth-data", dependencies=[Depends(auth)])
 def child_birth_prediction_data(payload: PredictionPeriodsRequest):
     return get_prediction_data(payload.model_copy(update={"bhava_number": 5}))

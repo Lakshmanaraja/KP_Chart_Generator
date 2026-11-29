@@ -1580,7 +1580,11 @@ def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
     """Return interactive summary and detailed prediction sections for a bhava group."""
     target_bhavas = PREDICTION_BHAVA_GROUPS.get(request.bhava_number)
     if target_bhavas is None:
-        raise HTTPException(422, "Prediction data is supported for bhavas 4, 5, and 7")
+        try:
+            group = bhava_group(request.bhava_number)
+        except ValueError:
+            raise HTTPException(422, "bhava_number must be from 1 to 12") from None
+        target_bhavas = (request.bhava_number, *(bhava for bhava in group if bhava != request.bhava_number))
     primary_bhava = target_bhavas[0]
     prediction_request = request.model_copy(update={"bhava_number": primary_bhava})
     dba = get_dba_periods(prediction_request)
@@ -1657,7 +1661,7 @@ def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
         "duration_years": dba["duration_years"],
         "primary_bhava": primary_bhava,
         "secondary_bhavas": list(target_bhavas[1:]),
-        "report_title": PREDICTION_TITLES[primary_bhava],
+        "report_title": PREDICTION_TITLES.get(primary_bhava, f"Bhava {primary_bhava} Prediction"),
         "summary": _marriage_summary_items(significators, dba, transits, reference_date, target_bhavas, primary_bhava),
         "sections": sections,
     }
