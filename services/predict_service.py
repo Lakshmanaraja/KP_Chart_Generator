@@ -374,10 +374,16 @@ def _prediction_significators(
             if row.get("location") == bhava:
                 located.append(planet)
                 continue
+            # Use the exact same visible NL/SU/SS/SK bhava values that are
+            # printed below Cuspal Links. The planet's own PL/location column
+            # is deliberately excluded; a planet located in this bhava belongs
+            # to Location, not Cuspal Links.
+            combined_value = combined_values.get(planet, "")
             linked = {
                 int(value)
-                for key in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas")
-                for value in (row.get(key) or [])
+                for role_value in combined_value.split("-")[1:]
+                for group in re.findall(r"\(([^)]*)\)", role_value)
+                for value in re.findall(r"\d+", group)
             }
             if bhava in linked:
                 interlinked.append(planet)
