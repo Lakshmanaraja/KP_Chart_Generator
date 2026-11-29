@@ -95,9 +95,13 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             return {"lord": None, "bhavas": []}
         bhavas = sorted(int(house["house_id"]) for house in houses if house.get(field) == name)
         if not bhavas:
-            own_planet = planets_by_name.get(name)
-            if own_planet:
-                bhavas = [int(location(own_planet))]
+            # A missing cusp-level occurrence falls back to the location of
+            # the planet whose row is being summarized. This matches the
+            # combined-value logic used by prediction reports.
+            try:
+                bhavas = [int(row_location)]
+            except (TypeError, ValueError):
+                bhavas = []
         if options.location_include:
             try:
                 bhavas = sorted(set([int(row_location), *bhavas]))
