@@ -358,18 +358,25 @@ def _prediction_significators(
 
     by_bhava: dict[int, dict[str, list[str]]] = {}
     planet_rows = {row["planet_name"]: row for row in summary["rows"]}
-    chart_planets = {planet.get("planet_name"): planet for planet in chart.get("planets", [])}
     combined_values: dict[str, str] = {}
     cusp_rows = chart.get("houses", [])
+    lord_columns = (
+        ("nl_lord", "nl_bhavas"),
+        ("su_lord", "su_bhavas"),
+        ("ss_lord", "ss_bhavas"),
+        ("sk_lord", "sk_bhavas"),
+    )
     for planet, row in planet_rows.items():
-        chart_planet = chart_planets.get(planet)
-        if chart_planet:
-            combined_values[planet] = _time_science_combined_value(
-                planet,
-                chart_planet,
-                cusp_rows,
-                row.get("location"),
-            )
+        values = [f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({row.get('location', '-')})"]
+        for lord_field, bhava_field in lord_columns:
+            lord = row.get(lord_field)
+            if not lord:
+                continue
+            abbreviation = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
+            bhavas = row.get(bhava_field) or []
+            bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
+            values.append(f"{abbreviation}({bhava_text})")
+        combined_values[planet] = "-".join(values)
 
     for bhava in bhavas:
         located: list[str] = []
@@ -379,21 +386,26 @@ def _prediction_significators(
             if row.get("location") == bhava:
                 located.append(planet)
                 continue
-            # Use the exact same visible NL/SU/SS/SK bhava values that are
-            # printed below Cuspal Links. The planet's own PL/location column
-            # is deliberately excluded; a planet located in this bhava belongs
-            # to Location, not Cuspal Links.
-            combined_value = combined_values.get(planet, "")
-            linked = {
+            # Match the Planet Lord Summary columns directly. PL/location is
+            # represented by Location above; Cuspal Links use NL, SU, SS, SK.
+            linked_bhavas = {
                 int(value)
-                for role_value in combined_value.split("-")[1:]
-                for group in re.findall(r"\(([^)]*)\)", role_value)
-                for value in re.findall(r"\d+", group)
+                for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas")
+                for value in (row.get(field) or [])
             }
-            if bhava in linked:
+            if bhava in linked_bhavas:
                 interlinked.append(planet)
         by_bhava[bhava] = {"location": located, "cuspal_interlink": interlinked}
-    return {"bhavas": by_bhava, "cusps": cusp_rows, "combined_values": combined_values}
+    planet_lord_values = {
+        PLANET_ABBREVIATIONS.get(planet, planet): value
+        for planet, value in combined_values.items()
+    }
+    return {
+        "bhavas": by_bhava,
+        "cusps": cusp_rows,
+        "combined_values": combined_values,
+        "planet_lord_values": planet_lord_values,
+    }
 
 
 def _time_science_combined_value(
@@ -1257,6 +1269,7 @@ def _prediction_pdf_page(
     primary_bhava: int = 7,
     summary_title: str = "Marriage Date Prediction",
     part: str = "all",
+    summary_items: list[dict[str, Any]] | None = None,
 ) -> bytes:
     if part not in {"all", "summary", "analysis"}:
         raise ValueError("part must be all, summary, or analysis")
@@ -1319,10 +1332,11 @@ def _prediction_pdf_page(
         )
         overrides = _prediction_override_map(item_overrides)
         selection_is_authoritative = item_overrides is not None
-        summary_items = _marriage_summary_items(
-            significators, dba, transits, reference_date or datetime.now().date(),
-            target_bhavas, primary_bhava,
-        )
+        if summary_items is None:
+            summary_items = _marriage_summary_items(
+                significators, dba, transits, reference_date or datetime.now().date(),
+                target_bhavas, primary_bhava,
+            )
         edited_summary_items = []
         for item in summary_items:
             override = overrides.get(_prediction_item_key(
@@ -1448,10 +1462,11 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
         duration_years=request.duration_years,
         bhava_number=bhava_number,
     )
-    dba = get_dba_periods(period_request)
-    transit = get_transit_periods(period_request, consolidate_house_periods=True)
-    significators = _prediction_significators(request, target_bhavas)
     generation_date = datetime.now(timezone(timedelta(hours=request.timezone))).date()
+    core = calculate_prediction_core(period_request, target_bhavas, generation_date)
+    dba = core["dba"]
+    transit = core["transits"]
+    significators = core["significators"]
     item_overrides = (
         [item.model_dump() for item in request.prediction_item_overrides]
         if request.prediction_item_overrides is not None
@@ -1464,6 +1479,7 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
         primary_bhava=target_bhavas[0],
         summary_title=summary_title,
         part=request.part,
+        summary_items=core["summary"],
     )
     if request.part != "all":
         return prediction_pdf
@@ -1527,23 +1543,23 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                 duration_years=report_request.duration_years,
                 bhava_number=bhava_number,
             )
-            dba = get_dba_periods(period_request)
-            transits = get_transit_periods(period_request, consolidate_house_periods=True)
-            significators = _prediction_significators(report_request, target_bhavas)
             generation_date = datetime.now(timezone(timedelta(hours=report_request.timezone))).date()
+            core = calculate_prediction_core(period_request, target_bhavas, generation_date)
             common = (
-                dba, transits, title, report_request.version, significators,
+                core["dba"], core["transits"], title, report_request.version, core["significators"],
                 generation_date,
             )
             summary_pdfs.append(_prediction_pdf_page(
                 *common, target_bhavas=target_bhavas,
                 primary_bhava=target_bhavas[0], summary_title=summary_title,
                 part="summary",
+                summary_items=core["summary"],
             ))
             analysis_pdfs.append(_prediction_pdf_page(
                 *common, target_bhavas=target_bhavas,
                 primary_bhava=target_bhavas[0], summary_title=summary_title,
                 part="analysis",
+                summary_items=core["summary"],
             ))
 
         selected_parts = summary_pdfs + analysis_pdfs if request.part == "all" else (summary_pdfs if request.part == "summary" else analysis_pdfs)
@@ -1587,9 +1603,14 @@ PREDICTION_TITLES = {
 }
 
 
-def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
-    """Return interactive summary and detailed prediction sections for a bhava group."""
-    target_bhavas = PREDICTION_BHAVA_GROUPS.get(request.bhava_number)
+def calculate_prediction_core(
+    request: PredictionPeriodsRequest,
+    target_bhavas: tuple[int, ...] | None = None,
+    reference_date: date | None = None,
+) -> dict[str, Any]:
+    """Calculate the canonical prediction result shared by APIs, validation and PDFs."""
+    if target_bhavas is None:
+        target_bhavas = PREDICTION_BHAVA_GROUPS.get(request.bhava_number)
     if target_bhavas is None:
         try:
             group = bhava_group(request.bhava_number)
@@ -1665,7 +1686,7 @@ def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
             "categories": category_sections,
         })
 
-    reference_date = datetime.now(timezone(timedelta(hours=prediction_request.timezone))).date()
+    reference_date = reference_date or datetime.now(timezone(timedelta(hours=prediction_request.timezone))).date()
     return {
         "from_date": dba["from_date"],
         "end_date_exclusive": dba["end_date_exclusive"],
@@ -1675,6 +1696,22 @@ def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
         "report_title": PREDICTION_TITLES.get(primary_bhava, f"Bhava {primary_bhava} Prediction"),
         "summary": _marriage_summary_items(significators, dba, transits, reference_date, target_bhavas, primary_bhava),
         "sections": sections,
+        "dba": dba,
+        "transits": transits,
+        "significators": significators,
+        "planet_lord_values": significators["planet_lord_values"],
+    }
+
+
+def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
+    """Return the public interactive prediction result for a bhava group."""
+    core = calculate_prediction_core(request)
+    return {
+        key: core[key]
+        for key in (
+            "from_date", "end_date_exclusive", "duration_years", "primary_bhava",
+            "secondary_bhavas", "report_title", "summary", "sections", "planet_lord_values",
+        )
     }
 
 

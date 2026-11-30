@@ -1,0 +1,473 @@
+"""Shared Moon Movement chart, Bhava Values pages, and PDF assembly."""
+from __future__ import annotations
+
+import base64
+import io
+import os
+from datetime import datetime
+from functools import lru_cache
+from typing import Any
+
+import requests
+from fastapi import HTTPException
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    LongTable,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+from models.schemas import BirthInput, MoonMovementReportRequest
+from pdf.mobile_report import render_mobile_cover
+from services.chart_service import compute_kp_json
+from services.dasa_service import (
+    major_vdasha,
+    sub_vdasha,
+    sub_sub_vdasha,
+    sub_sub_sub_vdasha,
+)
+
+VIM_ORDER = ["Ketu", "Venus", "Sun", "Moon", "Mars", "Rahu", "Jupiter", "Saturn", "Mercury"]
+ABBREVIATIONS = {
+    "Ketu": "Ke", "Venus": "Ve", "Sun": "Su", "Moon": "Mo", "Mars": "Ma",
+    "Rahu": "Ra", "Jupiter": "Ju", "Saturn": "Sa", "Mercury": "Me",
+}
+FULL_NAMES = {v.lower(): k for k, v in ABBREVIATIONS.items()}
+BLUE = colors.HexColor("#2563EB")
+PALE_BLUE = colors.HexColor("#EFF4FF")
+GRID = colors.HexColor("#D7E0EF")
+INK = colors.HexColor("#1E293B")
+MUTED = colors.HexColor("#64748B")
+
+
+def _planet_name(value: Any) -> str:
+    text = str(value or "").strip()
+    return FULL_NAMES.get(text.lower(), text.title())
+
+
+def _abbr(value: Any) -> str:
+    name = _planet_name(value)
+    return ABBREVIATIONS.get(name, name[:2])
+
+
+def _date_text(value: Any, short: bool = False) -> str:
+    if not value:
+        return ""
+    raw = str(value)[:10]
+    try:
+        parsed = datetime.strptime(raw, "%Y-%m-%d")
+        return parsed.strftime("%d/%m/%y" if short else "%d/%m/%Y")
+    except ValueError:
+        return ""
+
+
+def _cyclic_index(value: str | None, start: str | None) -> int:
+    try:
+        value_index = VIM_ORDER.index(_planet_name(value))
+        start_index = VIM_ORDER.index(_planet_name(start))
+        return (value_index - start_index) % len(VIM_ORDER)
+    except ValueError:
+        return 999
+
+
+def _cache_headers(client_id: str, authorization: str | None) -> dict[str, str] | None:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "A valid user Bearer token is required when client_id is supplied")
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    anon_key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+    if not base.startswith("https://") or not anon_key:
+        raise HTTPException(503, "Authorized Moon Movement cache access is not configured")
+    headers = {"apikey": anon_key, "Authorization": f"Bearer {token.strip()}"}
+    try:
+        user = requests.get(f"{base}/auth/v1/user", headers=headers, timeout=10)
+        if user.status_code in (401, 403):
+            raise HTTPException(401, "Invalid or expired sign-in")
+        user.raise_for_status()
+        if not user.json().get("id"):
+            raise HTTPException(401, "Invalid or expired sign-in")
+        allowed = requests.post(
+            f"{base}/rest/v1/rpc/can_access_assigned_client",
+            headers=headers, json={"_client_id": client_id}, timeout=10,
+        )
+        allowed.raise_for_status()
+        if allowed.json() is not True:
+            raise HTTPException(403, "Client is unavailable or access is not permitted")
+    except HTTPException:
+        raise
+    except requests.RequestException:
+        raise HTTPException(503, "Could not verify access to the saved client") from None
+    headers["Prefer"] = "return=minimal"
+    return headers
+
+
+def _cached_dates(client_id: str, headers: dict[str, str], chart: dict[str, Any]) -> dict[int, dict[str, Any]] | None:
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    params = {
+        "select": "bhava_number,da_planet,bh_planet,an_planet,sn_planet,da_start,da_end,bh_start,bh_end,an_start,an_end,sn_start,sn_end",
+        "client_id": f"eq.{client_id}",
+        "order": "bhava_number.asc",
+    }
+    try:
+        response = requests.get(f"{base}/rest/v1/client_bhava_dates", headers=headers, params=params, timeout=10)
+        if response.status_code in (401, 403):
+            return None  # RLS can hide cache rows from assigned staff; recompute safely.
+        response.raise_for_status()
+        rows = response.json()
+    except (requests.RequestException, ValueError):
+        return None
+    houses = sorted(chart.get("houses", []), key=lambda row: int(row.get("house_id", 0)))
+    if len(rows) != 12 or len(houses) != 12:
+        return None
+    by_number = {int(row["bhava_number"]): row for row in rows}
+    for house in houses:
+        row = by_number.get(int(house["house_id"]))
+        if not row or any(
+            _abbr(row.get(cache_col)).lower() != _abbr(house.get(chart_col)).lower()
+            for cache_col, chart_col in (
+                ("da_planet", "nakshatra_lord"), ("bh_planet", "sub_lord"),
+                ("an_planet", "sub_sub_lord"), ("sn_planet", "sub_sub_sub_lord"),
+            )
+        ):
+            return None
+    return by_number
+
+
+def _save_dates(client_id: str, headers: dict[str, str], chart: dict[str, Any], date_map: dict[int, dict[str, Any]]) -> None:
+    """Best-effort RLS-scoped cache write; a denied write never blocks the report."""
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    try:
+        user = requests.get(f"{base}/auth/v1/user", headers=headers, timeout=10).json()
+        uid = user.get("id")
+        if not uid:
+            return
+        rows = []
+        for house in chart.get("houses", []):
+            number = int(house["house_id"])
+            dates = date_map.get(number, {})
+            rows.append({
+                "client_id": client_id, "user_id": uid, "bhava_number": number,
+                "da_planet": house.get("nakshatra_lord") or "-",
+                "bh_planet": house.get("sub_lord") or "-",
+                "an_planet": house.get("sub_sub_lord") or "-",
+                "sn_planet": house.get("sub_sub_sub_lord") or "-",
+                **{key: dates.get(key) or None for key in (
+                    "da_start", "da_end", "bh_start", "bh_end", "an_start", "an_end", "sn_start", "sn_end",
+                )},
+            })
+        write_headers = {**headers, "Prefer": "resolution=merge-duplicates,return=minimal"}
+        requests.post(
+            f"{base}/rest/v1/client_bhava_dates?on_conflict=client_id,bhava_number",
+            headers=write_headers, json=rows, timeout=15,
+        )
+    except Exception:
+        return
+
+
+def _compute_date_map(request: MoonMovementReportRequest, chart: dict[str, Any]) -> dict[int, dict[str, Any]]:
+    dob = datetime.strptime(request.date_of_birth, "%Y-%m-%d").date()
+    parts = request.time_of_birth.split(":")
+    birth = BirthInput(
+        year=dob.year, month=dob.month, day=dob.day,
+        hour=int(parts[0]), minutes=int(parts[1]), seconds=int(parts[2]) if len(parts) > 2 else 0,
+        latitude=request.latitude, longitude=request.longitude, timezone=request.timezone,
+    )
+    major = major_vdasha(birth).get("major_dasha", [])
+    major_by_planet = {_planet_name(item.get("planet")): item for item in major}
+    bhukti_cache: dict[str, list[dict[str, Any]]] = {}
+    antara_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    sukshma_cache: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    output: dict[int, dict[str, Any]] = {}
+    for house in chart.get("houses", []):
+        bhava = int(house["house_id"])
+        da = _planet_name(house.get("nakshatra_lord"))
+        bh = _planet_name(house.get("sub_lord"))
+        an = _planet_name(house.get("sub_sub_lord"))
+        sn = _planet_name(house.get("sub_sub_sub_lord"))
+        da_period = major_by_planet.get(da)
+        dates: dict[str, Any] = {key: None for key in (
+            "da_start", "da_end", "bh_start", "bh_end", "an_start", "an_end", "sn_start", "sn_end",
+        )}
+        if not da_period:
+            output[bhava] = dates
+            continue
+        dates["da_start"], dates["da_end"] = da_period.get("start"), da_period.get("end")
+        if da not in bhukti_cache:
+            bhukti_cache[da] = sub_vdasha(birth, da).get("bhukti", [])
+        bh_period = next((p for p in bhukti_cache[da] if _planet_name(p.get("planet")) == bh), None)
+        if not bh_period:
+            output[bhava] = dates
+            continue
+        dates["bh_start"], dates["bh_end"] = bh_period.get("start"), bh_period.get("end")
+        if (da, bh) not in antara_cache:
+            antara_cache[(da, bh)] = sub_sub_vdasha(birth, da, bh).get("antara", [])
+        an_period = next((p for p in antara_cache[(da, bh)] if _planet_name(p.get("planet")) == an), None)
+        if not an_period:
+            output[bhava] = dates
+            continue
+        dates["an_start"], dates["an_end"] = an_period.get("start"), an_period.get("end")
+        if (da, bh, an) not in sukshma_cache:
+            sukshma_cache[(da, bh, an)] = sub_sub_sub_vdasha(birth, da, bh, an).get("pratyantara", [])
+        sn_period = next((p for p in sukshma_cache[(da, bh, an)] if _planet_name(p.get("planet")) == sn), None)
+        if sn_period:
+            dates["sn_start"], dates["sn_end"] = sn_period.get("start"), sn_period.get("end")
+        output[bhava] = dates
+    return output
+
+
+@lru_cache(maxsize=1)
+def _bhava_values() -> tuple[tuple[int, str], ...]:
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base.startswith("https://") or not key:
+        raise HTTPException(503, "Moon Movement reference data is not configured")
+    try:
+        response = requests.get(
+            f"{base}/rest/v1/Bhava_Values",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            params={"select": "Bhava_No,Bhava_Value", "order": "Bhava_No.asc"}, timeout=15,
+        )
+        response.raise_for_status()
+        rows = response.json()
+        result = tuple((int(row["Bhava_No"]), str(row["Bhava_Value"]))
+                       for row in rows if row.get("Bhava_No") and row.get("Bhava_Value"))
+        if not result:
+            raise ValueError("empty Bhava Values reference")
+        return result
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        raise HTTPException(503, "Moon Movement reference data is temporarily unavailable") from None
+
+
+def _styles():
+    base = getSampleStyleSheet()
+    return {
+        "title": ParagraphStyle("MoonTitle", parent=base["Title"], fontName="Helvetica-Bold", fontSize=15,
+                                leading=19, textColor=colors.HexColor("#0F35AB"), alignment=TA_CENTER, spaceAfter=8*mm),
+        "heading": ParagraphStyle("MoonHeading", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=13,
+                                   leading=16, textColor=colors.HexColor("#0F35AB"), spaceAfter=3*mm),
+        "body": ParagraphStyle("MoonBody", parent=base["BodyText"], fontName="Helvetica", fontSize=9,
+                               leading=12, textColor=INK),
+        "muted": ParagraphStyle("MoonMuted", parent=base["BodyText"], fontName="Helvetica", fontSize=8,
+                                leading=10, textColor=MUTED),
+    }
+
+
+def _ordered_chart_rows(chart: dict[str, Any], date_map: dict[int, dict[str, Any]], request: MoonMovementReportRequest):
+    houses = sorted(chart.get("houses", []), key=lambda house: int(house["house_id"]))
+    moon = next((item for item in chart.get("planets", []) if item.get("planet_name") == "Moon"), None)
+    moon_start = _planet_name(moon.get("nakshatra_lord")) if moon else "Ketu"
+
+    def key(house):
+        da, bh, an, sn = (house.get("nakshatra_lord"), house.get("sub_lord"), house.get("sub_sub_lord"), house.get("sub_sub_sub_lord"))
+        return (_cyclic_index(da, moon_start), _cyclic_index(bh, da),
+                _cyclic_index(an, bh), _cyclic_index(sn, an))
+
+    houses.sort(key=key)
+    rows = []
+    for house in houses:
+        dates = date_map.get(int(house["house_id"]), {})
+        rows.append([
+            str(house["house_id"]), _abbr(house.get("sign_lord")), _abbr(house.get("nakshatra_lord")),
+            _abbr(house.get("sub_lord")), _abbr(house.get("sub_sub_lord")),
+            _abbr(house.get("sub_sub_sub_lord")), f"{float(house.get('full_degree') or 0):.2f}",
+            _date_text(dates.get("sn_start"), True), _date_text(dates.get("sn_end"), True),
+        ])
+    if moon:
+        override = request.moon_override or {}
+        moon_row = dict(moon)
+        if request.moon_override_enabled:
+            moon_row["nakshatra_lord"] = override.get("nl") or moon.get("nakshatra_lord")
+            moon_row["sub_lord"] = override.get("psu") or moon.get("sub_lord")
+            moon_row["sub_sub_lord"] = override.get("ssl") or moon.get("sub_sub_lord")
+            moon_row["sub_sub_sub_lord"] = override.get("skl") or moon.get("sub_sub_sub_lord")
+        moon_key = key(moon_row)
+        insert_at = next((i for i, house in enumerate(houses) if moon_key < key(house)), len(rows))
+        rows.insert(insert_at, [
+            "Mo", _abbr(moon_row.get("sign_lord")), _abbr(moon_row.get("nakshatra_lord")),
+            _abbr(moon_row.get("sub_lord")), _abbr(moon_row.get("sub_sub_lord")),
+            _abbr(moon_row.get("sub_sub_sub_lord")), f"{float(moon_row.get('full_degree') or 0):.2f}",
+            _date_text(request.date_of_birth, True), "",
+        ])
+    return rows
+
+
+def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: str | None = None) -> bytes:
+    chart = compute_kp_json(
+        request.date_of_birth, request.time_of_birth, request.latitude, request.longitude,
+        request.timezone, request.ayanamsa,
+    )
+    if len(chart.get("houses", [])) != 12:
+        raise HTTPException(422, "Invalid birth details: expected 12 natal bhavas")
+    headers = _cache_headers(str(request.client_id), authorization) if request.client_id else None
+    date_map = _cached_dates(str(request.client_id), headers, chart) if headers else None
+    if date_map is None:
+        date_map = _compute_date_map(request, chart)
+        if headers and request.client_id:
+            _save_dates(str(request.client_id), headers, chart, date_map)
+
+    client = {
+        "name": request.name,
+        "date_of_birth": request.date_of_birth,
+        "time_of_birth": request.time_of_birth,
+        "place": request.place or "",
+        "timezone": f"UTC{request.timezone:+g}",
+        "generated_on": datetime.now().strftime("%d-%m-%Y"),
+    }
+    cover_pdf = render_mobile_cover(client, "moon-movement")
+    body_buf = io.BytesIO()
+    styles = _styles()
+    doc = SimpleDocTemplate(body_buf, pagesize=A4, rightMargin=8*mm, leftMargin=8*mm,
+                            topMargin=10*mm, bottomMargin=10*mm, title=f"Moon Movement - {request.name}",
+                            author="Time Science")
+    story: list[Any] = []
+    chart_rows = _ordered_chart_rows(chart, date_map, request)
+    story.append(Paragraph("Moon Movement Bhava Chart", styles["title"]))
+    story.append(Paragraph(
+        f"{request.name} · Generated {datetime.now().strftime('%d/%m/%Y')}", styles["muted"],
+    ))
+    story.append(Spacer(1, 4*mm))
+    table = Table([["B#", "SL", "DA", "BH", "AN", "SN", "DEG", "Start", "End"], *chart_rows],
+                  colWidths=[11*mm, 15*mm, 15*mm, 15*mm, 15*mm, 15*mm, 19*mm, 24*mm, 24*mm],
+                  repeatRows=1, hAlign="CENTER")
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), BLUE), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("LEADING", (0, 0), (-1, -1), 10), ("GRID", (0, 0), (-1, -1), .35, GRID),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE_BLUE]),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story += [table, PageBreak(), Paragraph("Moon Movement Bhava Chart - Legend Explanation", styles["title"])]
+    legend = [
+        ("Highly Favorable", "80% - 90% probability of occurrence", colors.HexColor("#22C55E"), "+"),
+        ("Moderately Favorable (Supportive)", "60% - 70% probability of occurrence", colors.HexColor("#3B82F6"), "+"),
+        ("Neutral", "30% - 40% probability of occurrence", colors.HexColor("#9CA3AF"), "-"),
+        ("Unfavorable", "10% - 20% probability of occurrence", colors.HexColor("#EF4444"), "x"),
+    ]
+    legend_rows = [[f"{mark}  {label}", desc] for label, desc, _, mark in legend]
+    legend_table = Table(legend_rows, colWidths=[75*mm, 105*mm], hAlign="LEFT")
+    legend_table.setStyle(TableStyle([
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("TEXTCOLOR", (0, 0), (0, 0), legend[0][2]),
+        ("TEXTCOLOR", (0, 1), (0, 1), legend[1][2]),
+        ("TEXTCOLOR", (0, 2), (0, 2), legend[2][2]),
+        ("TEXTCOLOR", (0, 3), (0, 3), legend[3][2]),
+        ("TEXTCOLOR", (1, 0), (-1, -1), MUTED), ("LINEBELOW", (0, 0), (-1, -2), .4, GRID),
+        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story += [legend_table, Spacer(1, 5*mm), Paragraph(
+        "Note: These probabilities are indicative and may change based on the combined influence of Dasa lords and Bhava significators.",
+        styles["muted"],
+    ), PageBreak()]
+
+    value_rows = _bhava_values()
+    values_by_bhava: dict[int, list[str]] = {}
+    for bhava, value in value_rows:
+        values_by_bhava.setdefault(bhava, []).append(value)
+    start_year: dict[int, int] = {}
+    for bhava, dates in date_map.items():
+        try:
+            start_year[bhava] = datetime.strptime(str(dates.get("sn_start"))[:10], "%Y-%m-%d").year
+        except (TypeError, ValueError):
+            continue
+
+    def active_in_year(year: int, bhava: int) -> bool:
+        start = start_year.get(bhava)
+        if start is None:
+            return False
+        next_start = start_year.get((bhava % 12) + 1)
+        if next_start is None:
+            return year >= start
+        if next_start == start:
+            return False
+        return start <= year < next_start if next_start > start else year >= start or year < next_start
+
+    def category(year: int, value_bhava: int) -> str:
+        not_good = support = neutral = False
+        for active in range(1, 13):
+            if not active_in_year(year, active):
+                continue
+            diff = (value_bhava - active) % 12
+            if diff == 0:
+                return "good"
+            if diff == 1:
+                not_good = True
+            elif diff == 2:
+                support = True
+            elif diff == 11:
+                neutral = True
+        return "notgood" if not_good else "support" if support else "neutral" if neutral else "neutral"
+
+    fills = {"good": colors.HexColor("#22C55E"), "notgood": colors.HexColor("#EF4444"),
+             "support": colors.HexColor("#3B82F6"), "neutral": colors.HexColor("#9CA3AF")}
+    birth_year = datetime.strptime(request.date_of_birth, "%Y-%m-%d").year
+    year_ranges = [(start, start + 9) for start in (1, 11, 21, 31, 41, 51, 61, 71)]
+    all_values = [(bhava, value) for bhava in range(1, 13) for value in values_by_bhava.get(bhava, [])]
+    for range_index, (age_start, age_end) in enumerate(year_ranges):
+        if range_index:
+            story.append(PageBreak())
+        years = [birth_year + age_start - 1 + offset for offset in range(10)]
+        data = [[f"Bhava Values - Age {age_start} to {age_end}", *([""] * 10)], ["Bhava Value", *map(str, years)]]
+        for bhava, value in all_values:
+            data.append([Paragraph(value, styles["body"]), *["+" if category(year, bhava) in ("good", "support") else "x" for year in years]])
+        widths = [55*mm] + [12.5*mm] * 10
+        value_table = LongTable(data, colWidths=widths, repeatRows=2, hAlign="CENTER")
+        ts = [
+            ("SPAN", (0, 0), (-1, 0)), ("BACKGROUND", (0, 0), (-1, 1), PALE_BLUE),
+            ("TEXTCOLOR", (0, 0), (-1, 1), BLUE), ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 1), 9), ("FONTSIZE", (0, 2), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), .35, GRID), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 0), (-1, -1), "CENTER"), ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3), ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]
+        for index, (bhava, _value) in enumerate(all_values, start=2):
+            if index % 2 == 0:
+                ts.append(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#FAFAFF")))
+            for col, year in enumerate(years, start=1):
+                ts.append(("TEXTCOLOR", (col, index), (col, index), fills[category(year, bhava)]))
+        value_table.setStyle(TableStyle(ts))
+        story.append(value_table)
+        story.append(Spacer(1, 3*mm))
+        story.append(Paragraph("Legend: + Highly / Moderately Favorable · x Unfavorable / Neutral", styles["muted"]))
+
+    doc.build(story)
+    cover_reader, body_reader = PdfReader(io.BytesIO(cover_pdf)), PdfReader(io.BytesIO(body_buf.getvalue()))
+    writer = PdfWriter()
+    for page in cover_reader.pages:
+        writer.add_page(page)
+    for page in body_reader.pages:
+        writer.add_page(page)
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+def insert_moon_movement_pages(main_pdf_base64: str, moon_pdf_base64: str, insert_after_page: int) -> bytes:
+    try:
+        main = PdfReader(io.BytesIO(base64.b64decode(main_pdf_base64, validate=True)))
+        moon = PdfReader(io.BytesIO(base64.b64decode(moon_pdf_base64, validate=True)))
+        if not main.pages or len(moon.pages) < 2 or insert_after_page < 1 or insert_after_page > len(main.pages):
+            raise ValueError("Invalid PDF page insertion point")
+        writer = PdfWriter()
+        for page in main.pages[:insert_after_page]:
+            writer.add_page(page)
+        for page in moon.pages[1:]:
+            writer.add_page(page)
+        for page in main.pages[insert_after_page:]:
+            writer.add_page(page)
+        output = io.BytesIO()
+        writer.write(output)
+        return output.getvalue()
+    except Exception as exc:
+        raise HTTPException(400, f"Could not insert Moon Movement pages: {exc}") from None

@@ -145,6 +145,8 @@ def report_title(text_source: str = "report") -> str:
         return "CHILD BIRTH PREDICTION REPORT"
     if text_source == "property-guidance":
         return "PROPERTY GUIDANCE REPORT"
+    if text_source == "moon-movement":
+        return "Life Report - Moon Movement Based"
     return ("Understanding Your Child: A Guide for Parents"
             if text_source == "child" else "Character Assessment Report")
 
@@ -169,6 +171,9 @@ def cover_copy(text_source: str = "report"):
     if text_source == "property-guidance":
         return ("PROPERTY TIMING & OWNERSHIP", "PROPERTY GUIDANCE REPORT",
                 "Key periods for property matters")
+    if text_source == "moon-movement":
+        return ("MOON MOVEMENT & TIMING", "Life Report - Moon Movement Based",
+                "Moon movement periods viewed through your birth chart.")
     if text_source == "child":
         return ("CHILD PERSONALITY & BEHAVIOURAL BLUEPRINT", "Understanding Your Child",
                 "A Comprehensive Guide for Parents")
@@ -456,6 +461,17 @@ def render_mobile_pdf(sections: List[dict], client: dict, text_source: str = "re
     _topics(d, sections)
     if text_source == "child":
         _parents_note(d)
+    d.c.setTitle(f"{report_title(text_source)} - {client.get('name', '')}")
+    d.c.setAuthor("Time Science")
+    d.c.save()
+    return buf.getvalue()
+
+
+def render_mobile_cover(client: dict, text_source: str = "report") -> bytes:
+    """Render only the shared mobile cover for use in composed reports."""
+    buf = io.BytesIO()
+    d = _Doc(buf, client)
+    _cover(d, client, text_source)
     d.c.setTitle(f"{report_title(text_source)} - {client.get('name', '')}")
     d.c.setAuthor("Time Science")
     d.c.save()

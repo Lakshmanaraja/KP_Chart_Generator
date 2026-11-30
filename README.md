@@ -102,6 +102,34 @@ The frontend calls the prediction report routes through the authenticated
 `prediction-report` Supabase Edge Function. Set its `PREDICTION_API_KEY` secret to
 the same value as one of the API's `API_KEYS`; do not put the key in browser code.
 
+## Moon Movement Report API
+`POST /report/api/moon-movement` generates the Moon Movement Bhava Chart, legend,
+and Bhava Values pages with the shared mobile report cover. Requests require
+`X-API-Key` from `API_KEYS` and the birth details below. `client_id` is optional;
+when supplied, also send the signed-in user's `Authorization: Bearer <token>` so
+the API can verify access before reading or writing the saved bhava-date cache.
+Without `client_id`, the report is calculated from the supplied birth details and
+does not access saved client records.
+
+```json
+{
+  "name": "Asha Kumar",
+  "date_of_birth": "1990-05-21",
+  "time_of_birth": "14:30:00",
+  "latitude": 13.0827,
+  "longitude": 80.2707,
+  "timezone": 5.5,
+  "ayanamsa": "Lahiri",
+  "place": "Chennai"
+}
+```
+
+The route returns an `application/pdf` attachment. The authenticated frontend
+uses the `moon-movement-report` Edge Function to keep the API key server-side.
+`POST /report/api/moon-movement/compose` is an internal composition endpoint used
+to insert the API-generated report pages into a larger chart PDF; it accepts
+base64 PDFs and an `insert_after_page` number, and also requires `X-API-Key`.
+
 ```bash
 curl -X POST http://localhost:8000/api/v1/report/character \
   -H "X-API-Key: partner-key-1" -H "Content-Type: application/json" \

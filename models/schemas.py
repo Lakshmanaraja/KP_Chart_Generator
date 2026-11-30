@@ -94,6 +94,21 @@ class PredictionReportRequest(PredictionBirthDetails):
     part: Literal["all", "summary", "analysis"] = "all"
 
 
+class MoonMovementReportRequest(PredictionBirthDetails):
+    """Birth details for the shared Moon Movement PDF API."""
+    name: str = Field(..., min_length=1, max_length=100)
+    place: Optional[str] = None
+    client_id: Optional[UUID] = None
+    moon_override_enabled: bool = False
+    moon_override: Optional[dict[str, Optional[str]]] = None
+
+
+class MoonMovementComposeRequest(BaseModel):
+    main_pdf_base64: str = Field(..., min_length=1)
+    moon_pdf_base64: str = Field(..., min_length=1)
+    insert_after_page: int = Field(..., ge=1)
+
+
 class PredictionReportBatchItem(BaseModel):
     kind: Literal["marriage", "child_birth", "property_guidance"]
     from_date: Optional[date] = None
