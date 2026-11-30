@@ -226,24 +226,25 @@ def _compute_date_map(request: MoonMovementReportRequest, chart: dict[str, Any])
 
 @lru_cache(maxsize=1)
 def _bhava_values() -> tuple[tuple[int, str], ...]:
-    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    if not base.startswith("https://") or not key:
-        raise HTTPException(503, "Moon Movement reference data is not configured")
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        raise HTTPException(503, "Moon Movement Bhava Values database is not configured")
     try:
-        response = requests.get(
-            f"{base}/rest/v1/Bhava_Values",
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-            params={"select": "Bhava_No,Bhava_Value", "order": "Bhava_No.asc"}, timeout=15,
-        )
-        response.raise_for_status()
-        rows = response.json()
-        result = tuple((int(row["Bhava_No"]), str(row["Bhava_Value"]))
-                       for row in rows if row.get("Bhava_No") and row.get("Bhava_Value"))
+        import psycopg
+
+        with psycopg.connect(database_url, connect_timeout=10) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    'SELECT "Bhava_No", "Bhava_Value" FROM "Bhava_Values" ORDER BY "Bhava_No" ASC'
+                )
+                rows = cursor.fetchall()
+        result = tuple((int(bhava), str(value)) for bhava, value in rows if bhava and value)
         if not result:
             raise ValueError("empty Bhava Values reference")
         return result
-    except (requests.RequestException, ValueError, KeyError, TypeError):
+    except HTTPException:
+        raise
+    except Exception:
         raise HTTPException(503, "Moon Movement reference data is temporarily unavailable") from None
 
 
