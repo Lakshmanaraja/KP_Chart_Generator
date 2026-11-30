@@ -56,6 +56,11 @@ def add_calendar_years(value: date, years: int) -> date:
 def _window(request: PredictionPeriodsRequest | PredictionReportRequest) -> tuple[date, date]:
     client_tz = timezone(timedelta(hours=request.timezone))
     start = request.from_date or datetime.now(client_tz).date()
+    to_date = getattr(request, "to_date", None)
+    if to_date is not None:
+        if to_date < start:
+            raise HTTPException(422, "to_date must be on or after from_date")
+        return start, to_date + timedelta(days=1)
     return start, add_calendar_years(start, request.duration_years)
 
 

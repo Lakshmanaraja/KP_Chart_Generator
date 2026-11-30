@@ -64,6 +64,7 @@ class PredictionBirthDetails(BaseModel):
 
 class PredictionPeriodsRequest(PredictionBirthDetails):
     from_date: Optional[date] = None
+    to_date: Optional[date] = None
     duration_years: int = Field(3, ge=1, le=120)
     bhava_number: int = Field(..., ge=1, le=12)
 
