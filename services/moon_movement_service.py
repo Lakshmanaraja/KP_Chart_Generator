@@ -13,7 +13,6 @@ from fastapi import HTTPException
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -47,6 +46,8 @@ PALE_BLUE = colors.HexColor("#EFF4FF")
 GRID = colors.HexColor("#D7E0EF")
 INK = colors.HexColor("#1E293B")
 MUTED = colors.HexColor("#64748B")
+MOBILE_PAGE_SIZE = (95 * mm, 200 * mm)
+MOBILE_MARGIN = 4.5 * mm
 
 
 def _planet_name(value: Any) -> str:
@@ -251,14 +252,21 @@ def _bhava_values() -> tuple[tuple[int, str], ...]:
 def _styles():
     base = getSampleStyleSheet()
     return {
-        "title": ParagraphStyle("MoonTitle", parent=base["Title"], fontName="Helvetica-Bold", fontSize=15,
-                                leading=19, textColor=colors.HexColor("#0F35AB"), alignment=TA_CENTER, spaceAfter=8*mm),
-        "heading": ParagraphStyle("MoonHeading", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=13,
-                                   leading=16, textColor=colors.HexColor("#0F35AB"), spaceAfter=3*mm),
-        "body": ParagraphStyle("MoonBody", parent=base["BodyText"], fontName="Helvetica", fontSize=9,
-                               leading=12, textColor=INK),
-        "muted": ParagraphStyle("MoonMuted", parent=base["BodyText"], fontName="Helvetica", fontSize=8,
-                                leading=10, textColor=MUTED),
+        "title": ParagraphStyle("MoonTitle", parent=base["Title"], fontName="Helvetica-Bold", fontSize=11.5,
+                                leading=14, textColor=colors.HexColor("#0F35AB"), alignment=TA_CENTER,
+                                spaceAfter=4*mm, keepWithNext=True),
+        "heading": ParagraphStyle("MoonHeading", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=9.5,
+                                   leading=11.5, textColor=colors.HexColor("#0F35AB"), spaceAfter=2*mm),
+        "body": ParagraphStyle("MoonBody", parent=base["BodyText"], fontName="Helvetica", fontSize=7.5,
+                               leading=9.5, textColor=INK),
+        "muted": ParagraphStyle("MoonMuted", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
+                                leading=8.2, textColor=MUTED),
+        "chart": ParagraphStyle("MoonChart", parent=base["BodyText"], fontName="Helvetica", fontSize=7.2,
+                                leading=9, textColor=INK),
+        "chart_head": ParagraphStyle("MoonChartHead", parent=base["BodyText"], fontName="Helvetica-Bold",
+                                     fontSize=7.8, leading=9.5, textColor=BLUE),
+        "value": ParagraphStyle("MoonValue", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
+                                leading=8, textColor=INK),
     }
 
 
@@ -326,8 +334,9 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
     cover_pdf = render_mobile_cover(client, "moon-movement")
     body_buf = io.BytesIO()
     styles = _styles()
-    doc = SimpleDocTemplate(body_buf, pagesize=A4, rightMargin=8*mm, leftMargin=8*mm,
-                            topMargin=10*mm, bottomMargin=10*mm, title=f"Moon Movement - {request.name}",
+    doc = SimpleDocTemplate(body_buf, pagesize=MOBILE_PAGE_SIZE,
+                            rightMargin=MOBILE_MARGIN, leftMargin=MOBILE_MARGIN,
+                            topMargin=6*mm, bottomMargin=6*mm, title=f"Moon Movement - {request.name}",
                             author="Time Science")
     story: list[Any] = []
     chart_rows = _ordered_chart_rows(chart, date_map, request)
@@ -336,35 +345,43 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         f"{request.name} · Generated {datetime.now().strftime('%d/%m/%Y')}", styles["muted"],
     ))
     story.append(Spacer(1, 4*mm))
-    table = Table([["B#", "SL", "DA", "BH", "AN", "SN", "DEG", "Start", "End"], *chart_rows],
-                  colWidths=[11*mm, 15*mm, 15*mm, 15*mm, 15*mm, 15*mm, 19*mm, 24*mm, 24*mm],
-                  repeatRows=1, hAlign="CENTER")
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), BLUE), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("LEADING", (0, 0), (-1, -1), 10), ("GRID", (0, 0), (-1, -1), .35, GRID),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE_BLUE]),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    chart_cards = [[Paragraph("Bhava · Lords · Degree · Sukshma dates", styles["chart_head"])]]
+    for row in chart_rows:
+        label = "Moon" if row[0] == "Mo" else f"Bhava {row[0]}"
+        dates = f"Start {row[7] or '—'} · End {row[8] or '—'}"
+        details = f"SL {row[1]} · DA {row[2]} · BH {row[3]} · AN {row[4]} · SN {row[5]} · {row[6]}°"
+        card_text = (
+            f'<font color="#2563EB"><b>{label}</b></font><br/>'
+            f'{details}<br/><font color="#64748B">{dates}</font>'
+        )
+        chart_cards.append([Paragraph(card_text, styles["chart"])])
+    chart_table = LongTable(chart_cards, colWidths=[86*mm], repeatRows=1, hAlign="CENTER", splitByRow=1)
+    chart_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+        ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, PALE_BLUE]),
+        ("LINEBELOW", (0, 0), (-1, -1), .3, GRID),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
-    story += [table, PageBreak(), Paragraph("Moon Movement Bhava Chart - Legend Explanation", styles["title"])]
+    story += [chart_table, PageBreak(), Paragraph("Moon Movement Bhava Chart - Legend Explanation", styles["title"])]
     legend = [
         ("Highly Favorable", "80% - 90% probability of occurrence", colors.HexColor("#22C55E"), "+"),
         ("Moderately Favorable (Supportive)", "60% - 70% probability of occurrence", colors.HexColor("#3B82F6"), "+"),
         ("Neutral", "30% - 40% probability of occurrence", colors.HexColor("#9CA3AF"), "-"),
         ("Unfavorable", "10% - 20% probability of occurrence", colors.HexColor("#EF4444"), "x"),
     ]
-    legend_rows = [[f"{mark}  {label}", desc] for label, desc, _, mark in legend]
-    legend_table = Table(legend_rows, colWidths=[75*mm, 105*mm], hAlign="LEFT")
+    legend_rows = [[Paragraph(
+        f'<font color="{color.hexval()}"><b>{mark} {label}</b></font><br/>{desc}',
+        styles["chart"],
+    )] for label, desc, color, mark in legend]
+    legend_table = Table(legend_rows, colWidths=[86*mm], hAlign="CENTER")
     legend_table.setStyle(TableStyle([
-        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("TEXTCOLOR", (0, 0), (0, 0), legend[0][2]),
-        ("TEXTCOLOR", (0, 1), (0, 1), legend[1][2]),
-        ("TEXTCOLOR", (0, 2), (0, 2), legend[2][2]),
-        ("TEXTCOLOR", (0, 3), (0, 3), legend[3][2]),
-        ("TEXTCOLOR", (1, 0), (-1, -1), MUTED), ("LINEBELOW", (0, 0), (-1, -2), .4, GRID),
-        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LINEBELOW", (0, 0), (-1, -2), .4, GRID),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     story += [legend_table, Spacer(1, 5*mm), Paragraph(
         "Note: These probabilities are indicative and may change based on the combined influence of Dasa lords and Bhava significators.",
@@ -430,7 +447,7 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
                     for year in years
                 ]
                 data.append([Paragraph(value, styles["body"]), *indicators])
-            widths = [78*mm] + [23.2*mm] * 5
+            widths = [38*mm] + [9.6*mm] * 5
             value_table = LongTable(data, colWidths=widths, repeatRows=2, hAlign="CENTER", splitByRow=1)
             ts = [
                 ("SPAN", (0, 0), (-1, 0)),
@@ -438,11 +455,11 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
                 ("TEXTCOLOR", (0, 0), (-1, 1), BLUE),
                 ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, 0), 9),
-                ("FONTSIZE", (0, 1), (-1, 1), 8.5),
+                ("FONTSIZE", (0, 1), (-1, 1), 6.4),
                 ("FONTNAME", (0, 2), (0, -1), "Helvetica"),
-                ("FONTSIZE", (0, 2), (0, -1), 8.5),
+                ("FONTSIZE", (0, 2), (0, -1), 6.8),
                 ("FONTNAME", (1, 2), (-1, -1), "Helvetica-Bold"),
-                ("FONTSIZE", (1, 2), (-1, -1), 10),
+                ("FONTSIZE", (1, 2), (-1, -1), 8.5),
                 ("GRID", (0, 0), (-1, 1), .35, GRID),
                 ("LINEBELOW", (0, 2), (-1, -1), .3, GRID),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
