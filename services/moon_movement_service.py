@@ -414,32 +414,58 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
     birth_year = datetime.strptime(request.date_of_birth, "%Y-%m-%d").year
     year_ranges = [(start, start + 9) for start in (1, 11, 21, 31, 41, 51, 61, 71)]
     all_values = [(bhava, value) for bhava in range(1, 13) for value in values_by_bhava.get(bhava, [])]
-    for range_index, (age_start, age_end) in enumerate(year_ranges):
-        if range_index:
-            story.append(PageBreak())
-        years = [birth_year + age_start - 1 + offset for offset in range(10)]
-        data = [[f"Bhava Values - Age {age_start} to {age_end}", *([""] * 10)], ["Bhava Value", *map(str, years)]]
-        for bhava, value in all_values:
-            data.append([Paragraph(value, styles["body"]), *["+" if category(year, bhava) in ("good", "support") else "x" for year in years]])
-        widths = [55*mm] + [12.5*mm] * 10
-        value_table = LongTable(data, colWidths=widths, repeatRows=2, hAlign="CENTER")
-        ts = [
-            ("SPAN", (0, 0), (-1, 0)), ("BACKGROUND", (0, 0), (-1, 1), PALE_BLUE),
-            ("TEXTCOLOR", (0, 0), (-1, 1), BLUE), ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, 1), 9), ("FONTSIZE", (0, 2), (-1, -1), 8),
-            ("GRID", (0, 0), (-1, -1), .35, GRID), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN", (1, 0), (-1, -1), "CENTER"), ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3), ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]
-        for index, (bhava, _value) in enumerate(all_values, start=2):
-            if index % 2 == 0:
-                ts.append(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#FAFAFF")))
-            for col, year in enumerate(years, start=1):
-                ts.append(("TEXTCOLOR", (col, index), (col, index), fills[category(year, bhava)]))
-        value_table.setStyle(TableStyle(ts))
-        story.append(value_table)
-        story.append(Spacer(1, 3*mm))
+    for age_start, age_end in year_ranges:
+        decade_years = [birth_year + age_start - 1 + offset for offset in range(10)]
+        story.append(Spacer(1, 5*mm))
+        for half in range(2):
+            years = decade_years[half * 5:(half + 1) * 5]
+            year_start, year_end = years[0], years[-1]
+            data = [
+                [f"Bhava Values - Age {age_start} to {age_end} · {year_start}–{year_end}", *([""] * 5)],
+                ["Bhava Value", *map(str, years)],
+            ]
+            for bhava, value in all_values:
+                indicators = [
+                    "+" if category(year, bhava) in ("good", "support") else "x"
+                    for year in years
+                ]
+                data.append([Paragraph(value, styles["body"]), *indicators])
+            widths = [78*mm] + [23.2*mm] * 5
+            value_table = LongTable(data, colWidths=widths, repeatRows=2, hAlign="CENTER", splitByRow=1)
+            ts = [
+                ("SPAN", (0, 0), (-1, 0)),
+                ("BACKGROUND", (0, 0), (-1, 1), PALE_BLUE),
+                ("TEXTCOLOR", (0, 0), (-1, 1), BLUE),
+                ("FONTNAME", (0, 0), (-1, 1), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 9),
+                ("FONTSIZE", (0, 1), (-1, 1), 8.5),
+                ("FONTNAME", (0, 2), (0, -1), "Helvetica"),
+                ("FONTSIZE", (0, 2), (0, -1), 8.5),
+                ("FONTNAME", (1, 2), (-1, -1), "Helvetica-Bold"),
+                ("FONTSIZE", (1, 2), (-1, -1), 10),
+                ("GRID", (0, 0), (-1, 1), .35, GRID),
+                ("LINEBELOW", (0, 2), (-1, -1), .3, GRID),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("ALIGN", (0, 0), (0, -1), "LEFT"),
+                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 5.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
+            ]
+            for row_index, (bhava, _value) in enumerate(all_values, start=2):
+                if row_index % 2 == 0:
+                    ts.append(("BACKGROUND", (0, row_index), (-1, row_index), colors.HexColor("#FAFAFF")))
+                for col_index, year in enumerate(years, start=1):
+                    ts.append((
+                        "TEXTCOLOR", (col_index, row_index), (col_index, row_index),
+                        fills[category(year, bhava)],
+                    ))
+            value_table.setStyle(TableStyle(ts))
+            story.append(value_table)
+            if half == 0:
+                story.append(Spacer(1, 3*mm))
+        story.append(Spacer(1, 2*mm))
         story.append(Paragraph("Legend: + Highly / Moderately Favorable · x Unfavorable / Neutral", styles["muted"]))
 
     doc.build(story)
