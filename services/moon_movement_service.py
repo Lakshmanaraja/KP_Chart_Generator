@@ -262,6 +262,10 @@ def _styles():
                                 leading=8.2, textColor=MUTED),
         "chart": ParagraphStyle("MoonChart", parent=base["BodyText"], fontName="Helvetica", fontSize=7.2,
                                 leading=10, textColor=INK, splitLongWords=False),
+        "mobile_item": ParagraphStyle("MoonItem", parent=base["BodyText"], fontName="Helvetica-Bold",
+                                       fontSize=7.6, leading=9.2, textColor=BLUE, splitLongWords=False),
+        "mobile_dates": ParagraphStyle("MoonDates", parent=base["BodyText"], fontName="Helvetica-Bold",
+                                        fontSize=7.2, leading=8.8, textColor=INK, splitLongWords=False),
         "value": ParagraphStyle("MoonValue", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
                                 leading=8, textColor=INK),
     }
@@ -342,45 +346,43 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         f"{request.name} · Generated {datetime.now().strftime('%d/%m/%Y')}", styles["muted"],
     ))
     story.append(Spacer(1, 4*mm))
-    chart_table_data = [["Item", "Degree", "SL", "DA", "BH", "AN", "SN", "From – To"]]
+    chart_table_data = [["Item", "From – To"]]
     for row in chart_rows:
         label = "Moon" if row[0] == "Mo" else f"Bhava {row[0]}"
         start_date, end_date = _mobile_date_text(row[7]), _mobile_date_text(row[8])
         date_range = f"{start_date or '—'} → {end_date or '—'}"
+        technical = (
+            f'<font color="#64748B" size="6">SL {row[1]} · DA {row[2]} · BH {row[3]}<br/>'
+            f'AN {row[4]} · SN {row[5]} · {row[6]}°</font>'
+        )
         chart_table_data.append([
-            label, f"{row[6]}°", row[1], row[2], row[3], row[4], row[5], date_range,
+            Paragraph(f"<b>{label}</b><br/>{technical}", styles["mobile_item"]),
+            Paragraph(date_range, styles["mobile_dates"]),
         ])
     chart_table = LongTable(
         chart_table_data,
-        colWidths=[17*mm, 12*mm, 5.5*mm, 5.5*mm, 5.5*mm, 5.5*mm, 5.5*mm, 29.5*mm],
+        colWidths=[48*mm, 38*mm],
         repeatRows=1, hAlign="CENTER", splitByRow=1,
     )
     chart_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), BLUE),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 5.2),
-        ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 1), (0, -1), BLUE),
-        ("FONTNAME", (1, 1), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 1), (0, -1), 5.4),
-        ("FONTSIZE", (1, 1), (1, -1), 5.2),
-        ("FONTSIZE", (2, 1), (6, -1), 5.5),
-        ("FONTNAME", (2, 1), (6, -1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (7, 1), (7, -1), colors.HexColor("#475569")),
-        ("FONTSIZE", (7, 1), (7, -1), 5.2),
+        ("FONTSIZE", (0, 0), (-1, 0), 7.2),
+        ("FONTNAME", (1, 1), (1, -1), "Helvetica-Bold"),
+        ("TEXTCOLOR", (1, 1), (1, -1), colors.HexColor("#1E293B")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE_BLUE]),
         ("LINEBELOW", (0, 0), (-1, -1), .3, GRID),
         ("LINEAFTER", (0, 0), (0, -1), .5, GRID),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("ALIGN", (0, 1), (0, -1), "LEFT"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 1),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-        ("TOPPADDING", (0, 0), (-1, 0), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-        ("TOPPADDING", (0, 1), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 1), (-1, -1), 4),
+        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+        ("ALIGN", (1, 1), (1, -1), "RIGHT"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, 0), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 5),
+        ("TOPPADDING", (0, 1), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 7),
     ]))
     story += [chart_table, PageBreak(), Paragraph("Moon Movement Bhava Chart - Legend Explanation", styles["title"])]
     legend = [
