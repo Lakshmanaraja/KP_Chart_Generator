@@ -455,21 +455,25 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         for half in range(1):
             years = decade_years[half * 5:(half + 1) * 5]
             year_start, year_end = years[0], years[-1]
-            strength = {"good": 4, "support": 3, "neutral": 2, "notgood": 1}
             ranked_values = []
             for original_index, (bhava, value) in enumerate(all_values):
                 statuses = [category(year, bhava) for year in years]
+                good_count = statuses.count("good")
+                support_count = statuses.count("support")
+                has_favorable = good_count > 0 or support_count > 0
                 ranked_values.append((
-                    -max((strength[status] for status in statuses), default=0),
+                    0 if has_favorable else 1,
+                    -good_count if has_favorable else 0,
+                    -support_count if has_favorable else 0,
                     original_index, bhava, value, statuses,
                 ))
-            ranked_values.sort(key=lambda item: (item[0], item[1]))
+            ranked_values.sort(key=lambda item: item[:4])
             data = [
                 [f"Bhava Values - Age {age_start} to {age_end} · {year_start}–{year_end}", *([""] * 5)],
                 ["Bhava Value", *map(str, years)],
             ]
             status_marks = {"good": "+", "support": "+", "neutral": "−", "notgood": "x"}
-            for _, _, _bhava, value, statuses in ranked_values:
+            for _, _, _, _, _bhava, value, statuses in ranked_values:
                 indicators = [status_marks[status] for status in statuses]
                 data.append([Paragraph(value, styles["body"]), *indicators])
             widths = [38*mm] + [9.6*mm] * 5
@@ -495,7 +499,7 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
                 ("TOPPADDING", (0, 0), (-1, -1), 5.5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
             ]
-            for row_index, (_, _, bhava, _value, statuses) in enumerate(ranked_values, start=2):
+            for row_index, (_, _, _, _, bhava, _value, statuses) in enumerate(ranked_values, start=2):
                 if row_index % 2 == 0:
                     ts.append(("BACKGROUND", (0, row_index), (-1, row_index), colors.HexColor("#FAFAFF")))
                 for col_index, status in enumerate(statuses, start=1):
