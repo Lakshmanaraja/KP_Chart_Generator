@@ -60,17 +60,6 @@ def _abbr(value: Any) -> str:
     return ABBREVIATIONS.get(name, name[:2])
 
 
-def _date_text(value: Any, short: bool = False) -> str:
-    if not value:
-        return ""
-    raw = str(value)[:10]
-    try:
-        parsed = datetime.strptime(raw, "%Y-%m-%d")
-        return parsed.strftime("%d/%m/%y" if short else "%d/%m/%Y")
-    except ValueError:
-        return ""
-
-
 def _mobile_date_text(value: Any) -> str:
     if not value:
         return ""
@@ -279,7 +268,10 @@ def _styles():
                                        fontSize=7.8, leading=9.5, textColor=INK, alignment=TA_RIGHT),
         "chart_dates": ParagraphStyle("MoonChartDates", parent=base["BodyText"], fontName="Helvetica",
                                       fontSize=6.8, leading=8.5, textColor=colors.HexColor("#475569"),
-                                      splitLongWords=False),
+                                      alignment=TA_RIGHT, splitLongWords=False),
+        "chart_degree_support": ParagraphStyle("MoonChartDegreeSupport", parent=base["BodyText"],
+                                               fontName="Helvetica", fontSize=6.8, leading=8,
+                                               textColor=MUTED, alignment=TA_RIGHT),
         "value": ParagraphStyle("MoonValue", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
                                 leading=8, textColor=INK),
     }
@@ -303,7 +295,7 @@ def _ordered_chart_rows(chart: dict[str, Any], date_map: dict[int, dict[str, Any
             str(house["house_id"]), _abbr(house.get("sign_lord")), _abbr(house.get("nakshatra_lord")),
             _abbr(house.get("sub_lord")), _abbr(house.get("sub_sub_lord")),
             _abbr(house.get("sub_sub_sub_lord")), f"{float(house.get('full_degree') or 0):.2f}",
-            _date_text(dates.get("sn_start"), True), _date_text(dates.get("sn_end"), True),
+            dates.get("sn_start") or "", dates.get("sn_end") or "",
         ])
     if moon:
         override = request.moon_override or {}
@@ -319,7 +311,7 @@ def _ordered_chart_rows(chart: dict[str, Any], date_map: dict[int, dict[str, Any
             "Mo", _abbr(moon_row.get("sign_lord")), _abbr(moon_row.get("nakshatra_lord")),
             _abbr(moon_row.get("sub_lord")), _abbr(moon_row.get("sub_sub_lord")),
             _abbr(moon_row.get("sub_sub_sub_lord")), f"{float(moon_row.get('full_degree') or 0):.2f}",
-            _date_text(request.date_of_birth, True), "",
+            request.date_of_birth, "",
         ])
     return rows
 
@@ -360,19 +352,20 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         f"{request.name} · Generated {datetime.now().strftime('%d/%m/%Y')}", styles["muted"],
     ))
     story.append(Spacer(1, 4*mm))
-    chart_cards = [[Paragraph("Bhava · Lords · Degree · Sukshma dates", styles["chart_head"])]]
+    chart_cards = [[Paragraph("Bhava · Sukshma dates · Lords · Degree", styles["chart_head"])]]
     for row in chart_rows:
         label = "Moon" if row[0] == "Mo" else f"Bhava {row[0]}"
+        start_date, end_date = _mobile_date_text(row[7]), _mobile_date_text(row[8])
         dates = (
-            f"Start: {_mobile_date_text(row[7]) or '—'} → "
-            f"End: {_mobile_date_text(row[8]) or '—'}"
+            f"{start_date} → {end_date}" if start_date and end_date
+            else f"Start: {start_date or '—'} · End: {end_date or '—'}"
         )
         details = f"SL {row[1]} · DA {row[2]} · BH {row[3]} · AN {row[4]} · SN {row[5]}"
         card = Table([
-            [Paragraph(label, styles["chart_head"]), Paragraph(f"{row[6]}°", styles["chart_degree"])],
+            [Paragraph(label, styles["chart_head"]), Paragraph(dates, styles["chart_dates"])],
             [Paragraph(details, styles["chart"]), ""],
-            [Paragraph(dates, styles["chart_dates"]), ""],
-        ], colWidths=[60*mm, 20*mm], hAlign="LEFT")
+            [Paragraph(f"Degree: {row[6]}°", styles["chart_degree_support"]), ""],
+        ], colWidths=[25*mm, 55*mm], hAlign="LEFT")
         card.setStyle(TableStyle([
             ("SPAN", (0, 1), (1, 1)), ("SPAN", (0, 2), (1, 2)),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
