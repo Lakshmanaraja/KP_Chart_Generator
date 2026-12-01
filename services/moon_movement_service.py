@@ -455,15 +455,22 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         for half in range(1):
             years = decade_years[half * 5:(half + 1) * 5]
             year_start, year_end = years[0], years[-1]
+            strength = {"good": 4, "support": 3, "neutral": 2, "notgood": 1}
+            ranked_values = []
+            for original_index, (bhava, value) in enumerate(all_values):
+                statuses = [category(year, bhava) for year in years]
+                ranked_values.append((
+                    -max((strength[status] for status in statuses), default=0),
+                    original_index, bhava, value, statuses,
+                ))
+            ranked_values.sort(key=lambda item: (item[0], item[1]))
             data = [
                 [f"Bhava Values - Age {age_start} to {age_end} · {year_start}–{year_end}", *([""] * 5)],
                 ["Bhava Value", *map(str, years)],
             ]
-            for bhava, value in all_values:
-                indicators = [
-                    "+" if category(year, bhava) in ("good", "support") else "x"
-                    for year in years
-                ]
+            status_marks = {"good": "+", "support": "+", "neutral": "−", "notgood": "x"}
+            for _, _, _bhava, value, statuses in ranked_values:
+                indicators = [status_marks[status] for status in statuses]
                 data.append([Paragraph(value, styles["body"]), *indicators])
             widths = [38*mm] + [9.6*mm] * 5
             value_table = LongTable(data, colWidths=widths, repeatRows=2, hAlign="CENTER", splitByRow=1)
@@ -488,20 +495,35 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
                 ("TOPPADDING", (0, 0), (-1, -1), 5.5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
             ]
-            for row_index, (bhava, _value) in enumerate(all_values, start=2):
+            for row_index, (_, _, bhava, _value, statuses) in enumerate(ranked_values, start=2):
                 if row_index % 2 == 0:
                     ts.append(("BACKGROUND", (0, row_index), (-1, row_index), colors.HexColor("#FAFAFF")))
-                for col_index, year in enumerate(years, start=1):
+                for col_index, status in enumerate(statuses, start=1):
                     ts.append((
                         "TEXTCOLOR", (col_index, row_index), (col_index, row_index),
-                        fills[category(year, bhava)],
+                        fills[status],
                     ))
             value_table.setStyle(TableStyle(ts))
             story.append(value_table)
             if half == 0:
                 story.append(Spacer(1, 3*mm))
         story.append(Spacer(1, 2*mm))
-    story.append(Paragraph("Legend: + Highly / Moderately Favorable · x Unfavorable / Neutral", styles["muted"]))
+    legend_data = [[
+        Paragraph('<font color="#22C55E"><b>+ Highly Favorable</b></font><br/>80%–90%', styles["muted"]),
+        Paragraph('<font color="#3B82F6"><b>+ Moderately Favorable</b></font><br/>60%–70%', styles["muted"]),
+        Paragraph('<font color="#9CA3AF"><b>− Neutral</b></font><br/>30%–40%', styles["muted"]),
+        Paragraph('<font color="#EF4444"><b>x Unfavorable</b></font><br/>10%–20%', styles["muted"]),
+    ]]
+    legend_table = Table(legend_data, colWidths=[21.5*mm] * 4, hAlign="CENTER")
+    legend_table.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    story.append(legend_table)
 
     doc.build(story)
     cover_reader, body_reader = PdfReader(io.BytesIO(cover_pdf)), PdfReader(io.BytesIO(body_buf.getvalue()))
