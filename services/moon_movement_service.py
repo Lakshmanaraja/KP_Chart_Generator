@@ -12,7 +12,7 @@ import requests
 from fastapi import HTTPException
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
@@ -67,6 +67,16 @@ def _date_text(value: Any, short: bool = False) -> str:
     try:
         parsed = datetime.strptime(raw, "%Y-%m-%d")
         return parsed.strftime("%d/%m/%y" if short else "%d/%m/%Y")
+    except ValueError:
+        return ""
+
+
+def _mobile_date_text(value: Any) -> str:
+    if not value:
+        return ""
+    try:
+        parsed = datetime.strptime(str(value)[:10], "%Y-%m-%d")
+        return parsed.strftime("%d %b %Y")
     except ValueError:
         return ""
 
@@ -262,9 +272,14 @@ def _styles():
         "muted": ParagraphStyle("MoonMuted", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
                                 leading=8.2, textColor=MUTED),
         "chart": ParagraphStyle("MoonChart", parent=base["BodyText"], fontName="Helvetica", fontSize=7.2,
-                                leading=9, textColor=INK),
+                                leading=10, textColor=INK, splitLongWords=False),
         "chart_head": ParagraphStyle("MoonChartHead", parent=base["BodyText"], fontName="Helvetica-Bold",
                                      fontSize=7.8, leading=9.5, textColor=BLUE),
+        "chart_degree": ParagraphStyle("MoonChartDegree", parent=base["BodyText"], fontName="Helvetica-Bold",
+                                       fontSize=7.8, leading=9.5, textColor=INK, alignment=TA_RIGHT),
+        "chart_dates": ParagraphStyle("MoonChartDates", parent=base["BodyText"], fontName="Helvetica",
+                                      fontSize=6.8, leading=8.5, textColor=colors.HexColor("#475569"),
+                                      splitLongWords=False),
         "value": ParagraphStyle("MoonValue", parent=base["BodyText"], fontName="Helvetica", fontSize=6.8,
                                 leading=8, textColor=INK),
     }
@@ -336,7 +351,7 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
     styles = _styles()
     doc = SimpleDocTemplate(body_buf, pagesize=MOBILE_PAGE_SIZE,
                             rightMargin=MOBILE_MARGIN, leftMargin=MOBILE_MARGIN,
-                            topMargin=6*mm, bottomMargin=6*mm, title=f"Moon Movement - {request.name}",
+                            topMargin=6*mm, bottomMargin=8*mm, title=f"Moon Movement - {request.name}",
                             author="Time Science")
     story: list[Any] = []
     chart_rows = _ordered_chart_rows(chart, date_map, request)
@@ -348,13 +363,23 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
     chart_cards = [[Paragraph("Bhava · Lords · Degree · Sukshma dates", styles["chart_head"])]]
     for row in chart_rows:
         label = "Moon" if row[0] == "Mo" else f"Bhava {row[0]}"
-        dates = f"Start {row[7] or '—'} · End {row[8] or '—'}"
-        details = f"SL {row[1]} · DA {row[2]} · BH {row[3]} · AN {row[4]} · SN {row[5]} · {row[6]}°"
-        card_text = (
-            f'<font color="#2563EB"><b>{label}</b></font><br/>'
-            f'{details}<br/><font color="#64748B">{dates}</font>'
+        dates = (
+            f"Start: {_mobile_date_text(row[7]) or '—'} → "
+            f"End: {_mobile_date_text(row[8]) or '—'}"
         )
-        chart_cards.append([Paragraph(card_text, styles["chart"])])
+        details = f"SL {row[1]} · DA {row[2]} · BH {row[3]} · AN {row[4]} · SN {row[5]}"
+        card = Table([
+            [Paragraph(label, styles["chart_head"]), Paragraph(f"{row[6]}°", styles["chart_degree"])],
+            [Paragraph(details, styles["chart"]), ""],
+            [Paragraph(dates, styles["chart_dates"]), ""],
+        ], colWidths=[60*mm, 20*mm], hAlign="LEFT")
+        card.setStyle(TableStyle([
+            ("SPAN", (0, 1), (1, 1)), ("SPAN", (0, 2), (1, 2)),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+        chart_cards.append([card])
     chart_table = LongTable(chart_cards, colWidths=[86*mm], repeatRows=1, hAlign="CENTER", splitByRow=1)
     chart_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
@@ -363,8 +388,10 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 4),
         ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, 0), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
+        ("TOPPADDING", (0, 1), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
     ]))
     story += [chart_table, PageBreak(), Paragraph("Moon Movement Bhava Chart - Legend Explanation", styles["title"])]
     legend = [
