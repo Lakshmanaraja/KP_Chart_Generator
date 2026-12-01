@@ -445,12 +445,12 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
     fills = {"good": colors.HexColor("#22C55E"), "notgood": colors.HexColor("#EF4444"),
              "support": colors.HexColor("#3B82F6"), "neutral": colors.HexColor("#9CA3AF")}
     birth_year = datetime.strptime(request.date_of_birth, "%Y-%m-%d").year
-    year_ranges = [(start, start + 9) for start in (1, 11, 21, 31, 41, 51, 61, 71)]
+    year_ranges = [(start, start + 4) for start in range(1, 80, 5)]
     all_values = [(bhava, value) for bhava in range(1, 13) for value in values_by_bhava.get(bhava, [])]
     for age_start, age_end in year_ranges:
-        decade_years = [birth_year + age_start - 1 + offset for offset in range(10)]
+        decade_years = [birth_year + age_start - 1 + offset for offset in range(5)]
         story.append(Spacer(1, 5*mm))
-        for half in range(2):
+        for half in range(1):
             years = decade_years[half * 5:(half + 1) * 5]
             year_start, year_end = years[0], years[-1]
             data = [
@@ -499,7 +499,7 @@ def create_moon_movement_pdf(request: MoonMovementReportRequest, authorization: 
             if half == 0:
                 story.append(Spacer(1, 3*mm))
         story.append(Spacer(1, 2*mm))
-        story.append(Paragraph("Legend: + Highly / Moderately Favorable · x Unfavorable / Neutral", styles["muted"]))
+    story.append(Paragraph("Legend: + Highly / Moderately Favorable · x Unfavorable / Neutral", styles["muted"]))
 
     doc.build(story)
     cover_reader, body_reader = PdfReader(io.BytesIO(cover_pdf)), PdfReader(io.BytesIO(body_buf.getvalue()))
