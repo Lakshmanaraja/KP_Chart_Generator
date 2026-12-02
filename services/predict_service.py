@@ -373,8 +373,8 @@ def _prediction_significators(
             if not lord:
                 continue
             abbreviation = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
-            bhavas = row.get(bhava_field) or []
-            bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
+            linked_planet_bhavas = row.get(bhava_field) or []
+            bhava_text = ",".join(str(value) for value in linked_planet_bhavas) if linked_planet_bhavas else "-"
             values.append(f"{abbreviation}({bhava_text})")
         combined_values[planet] = "-".join(values)
 
