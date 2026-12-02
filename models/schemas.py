@@ -44,7 +44,10 @@ class PlanetLordSummaryRequest(BaseModel):
     longitude: float = Field(..., ge=-180, le=180)
     timezone: float = Field(5.5, description="UTC offset in hours")
     ayanamsa: str = "Lahiri"
-    location_include: bool = False
+    location_include: bool = Field(
+        True,
+        description="Include each planet's location bhava in its cuspal summary values by default",
+    )
     moon_override_enabled: bool = False
     moon_override: dict[str, str | None] | None = None
     include_original_moon: bool = False
