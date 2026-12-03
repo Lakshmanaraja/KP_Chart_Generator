@@ -76,6 +76,8 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
                 return int(house["house_id"])
         return planet.get("house", "")
 
+    planet_locations = {planet["planet_name"]: location(planet) for planet in planets}
+
     planets_by_name = {planet["planet_name"]: planet for planet in planets}
     override = options.moon_override if options.moon_override_enabled else None
 
@@ -120,7 +122,21 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         ss = lord_data(item.get("sub_sub_lord"), "sub_sub_lord", row_location)
         sk = lord_data(item.get("sub_sub_sub_lord"), "sub_sub_sub_lord", row_location)
         abbreviation = PLANET_ABBREVIATIONS.get(planet["planet_name"], planet["planet_name"])
-        location_value = f"{abbreviation.upper()}({row_location})"
+        def location_entry(name: str | None, primary: bool = False) -> str:
+            if not name:
+                return "-"
+            name_abbreviation = PLANET_ABBREVIATIONS.get(name, name)
+            house = planet_locations.get(name, "-")
+            return f"{name_abbreviation.upper() if primary else name_abbreviation}({house})"
+
+        location_columns = {
+            "pl": location_entry(planet["planet_name"], primary=True),
+            "nl": location_entry(item.get("nakshatra_lord")),
+            "su": location_entry(item.get("sub_lord")),
+            "ss": location_entry(item.get("sub_sub_lord")),
+            "sk": location_entry(item.get("sub_sub_sub_lord")),
+        }
+        location_value = " - ".join(location_columns.values())
         cuspal_parts = []
         for lord_field, bhava_field in (
             ("nakshatra_lord", "nl_bhavas"),
@@ -141,6 +157,7 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         rows.append({
             "planet_name": planet["planet_name"], "location": row_location,
             "location_value": location_value,
+            "location_columns": location_columns,
             "cuspal_link_value": "-".join(cuspal_parts),
             "nl_lord": item.get("nakshatra_lord"), "nl_bhavas": _star_bhavas(item, houses),
             "su_lord": su["lord"], "su_bhavas": su["bhavas"],

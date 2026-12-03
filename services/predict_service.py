@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from io import BytesIO
 import re
 import base64
+from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
 
@@ -481,7 +482,8 @@ def _transit_combined_value(planet: str, degree: Any, cusps: list[dict[str, Any]
 
 
 def _transit_location_and_cuspal_values(
-    planet: str, degree: Any, cusps: list[dict[str, Any]]
+    planet: str, degree: Any, cusps: list[dict[str, Any]],
+    event_datetime: Any = None, birth_details: Any = None,
 ) -> tuple[str | None, str | None]:
     if degree is None or not planet:
         return None, None
@@ -497,17 +499,53 @@ def _transit_location_and_cuspal_values(
             "sub_sub_lord": sub_lords[1] if len(sub_lords) > 1 else None,
             "sub_sub_sub_lord": sub_lords[2] if len(sub_lords) > 2 else None,
         }
+        rows = None
+        if event_datetime is not None and birth_details is not None:
+            rows = _transit_planet_summary_at(
+                _as_utc_datetime(event_datetime).isoformat(),
+                float(birth_details.latitude), float(birth_details.longitude),
+                float(birth_details.timezone), str(birth_details.ayanamsa),
+                tuple((int(cusp["house_id"]), float(cusp.get("full_degree", cusp.get("deg")))) for cusp in cusps),
+            )
+        if rows is None:
+            summary = calculate_planet_summary(
+                {"cusps": cusps, "planets": [transit_planet]},
+                SimpleNamespace(
+                    moon_override_enabled=False, moon_override=None,
+                    location_include=True, include_original_moon=False,
+                ),
+            )
+            rows = summary.get("rows", [])
+    except (TypeError, ValueError, IndexError, KeyError, HTTPException):
+        return None, None
+    row = next((row for row in rows if row.get("planet_name") == planet), None)
+    return (row.get("location_value"), row.get("cuspal_link_value")) if row else (None, None)
+
+
+@lru_cache(maxsize=512)
+def _transit_planet_summary_at(
+    event_utc: str, latitude: float, longitude: float, offset: float,
+    ayanamsa: str, cusp_signature: tuple[tuple[int, float], ...],
+) -> list[dict[str, Any]] | None:
+    """Use the shared Planet Lord core for every planet at a transit boundary."""
+    try:
+        utc_moment = _as_utc_datetime(event_utc)
+        local_moment = utc_moment.astimezone(timezone(timedelta(hours=offset)))
+        chart = compute_kp_json(
+            local_moment.date().isoformat(), local_moment.strftime("%H:%M:%S"),
+            latitude, longitude, offset, ayanamsa,
+        )
+        cusps = [{"house_id": house, "full_degree": degree} for house, degree in cusp_signature]
         summary = calculate_planet_summary(
-            {"cusps": cusps, "planets": [transit_planet]},
+            {"cusps": cusps, "planets": chart.get("planets", [])},
             SimpleNamespace(
                 moon_override_enabled=False, moon_override=None,
                 location_include=True, include_original_moon=False,
             ),
         )
-    except (TypeError, ValueError, IndexError, KeyError, HTTPException):
-        return None, None
-    row = next(iter(summary.get("rows", [])), None)
-    return (row.get("location_value"), row.get("cuspal_link_value")) if row else (None, None)
+        return summary.get("rows", [])
+    except (TypeError, ValueError, OverflowError, IndexError, KeyError, HTTPException):
+        return None
 
 
 def _dba_planet_periods(
@@ -924,13 +962,14 @@ def _merge_transit_periods(
                 "start": current_start.isoformat(),
                 "end": current_end.isoformat(),
                 "location_value": f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({bhava})",
+                "start_timestamp": start_row.get("date"),
+                "end_timestamp": end_row.get("exit_date") if end_row else None,
             }
-            if include_boundary_values:
-                item.update({
-                    "planet_name": planet,
-                    "start_degree": start_row.get("entry_degree"),
-                    "end_degree": end_row.get("exit_degree") if end_row else None,
-                })
+            item.update({
+                "planet_name": planet,
+                "start_degree": start_row.get("entry_degree"),
+                "end_degree": end_row.get("exit_degree") if end_row else None,
+            })
             merged.append(item)
 
         for start, end, row in intervals:
@@ -1007,6 +1046,7 @@ def _marriage_significator_story(
     item_overrides: list[dict[str, Any]] | None = None,
     target_bhavas: tuple[int, ...] = (7, 3, 11),
     primary_bhava: int = 7,
+    birth_details: Any = None,
 ):
     story = []
     bhava_significators = significators["bhavas"]
@@ -1060,18 +1100,21 @@ def _marriage_significator_story(
                 if (full_planet_name(row), row["start"], row["end"])
                 not in previously_listed
             ]
-        if is_cuspal_interlink:
-            for row in transit_entries:
-                planet_name = row.get("planet_name")
-                if planet_name:
-                    row["start_combined_value"] = _transit_combined_value(planet_name, row.get("start_degree"), natal_cusps)
-                    row["end_combined_value"] = _transit_combined_value(planet_name, row.get("end_degree"), natal_cusps)
-                    row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
-                        planet_name, row.get("start_degree"), natal_cusps
-                    )
-                    row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
-                        planet_name, row.get("end_degree"), natal_cusps
-                    )
+        for row in transit_entries:
+            planet_name = row.get("planet_name")
+            if planet_name:
+                row["start_combined_value"] = _transit_combined_value(planet_name, row.get("start_degree"), natal_cusps)
+                row["end_combined_value"] = _transit_combined_value(planet_name, row.get("end_degree"), natal_cusps)
+                row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                    planet_name, row.get("start_degree"), natal_cusps,
+                    row.get("start_timestamp"), birth_details,
+                )
+                row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                    planet_name, row.get("end_degree"), natal_cusps,
+                    row.get("end_timestamp"), birth_details,
+                )
+                row["location_value"] = row.get("start_location_value") or row.get("location_value")
+                row["location_value"] = row.get("start_location_value") or row.get("location_value")
         edited_transits = []
         for row in transit_entries:
             override = overrides.get(_prediction_item_key(row["planet"], "Transit", row["start"], row["end"]))
@@ -1481,6 +1524,7 @@ def _prediction_pdf_page(
             level3_style, subheading_style, cell_style, small_style,
             usable_width, body_size, cell, item_overrides,
             target_bhavas, primary_bhava,
+            request,
         ))
         if part == "summary":
             story = summary_story
@@ -1727,21 +1771,24 @@ def calculate_prediction_core(
                     if (row.get("planet_name") or full_planet_names.get(row["planet"], row["planet"]), row["start"], row["end"])
                     not in location_transits
                 ]
-                for row in transit_entries:
-                    planet_name = row.get("planet_name")
-                    if planet_name:
-                        row["start_combined_value"] = _transit_combined_value(
-                            planet_name, row.get("start_degree"), significators["cusps"]
-                        )
-                        row["end_combined_value"] = _transit_combined_value(
-                            planet_name, row.get("end_degree"), significators["cusps"]
-                        )
-                        row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
-                            planet_name, row.get("start_degree"), significators["cusps"]
-                        )
-                        row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
-                            planet_name, row.get("end_degree"), significators["cusps"]
-                        )
+            for row in transit_entries:
+                planet_name = row.get("planet_name")
+                if planet_name:
+                    row["start_combined_value"] = _transit_combined_value(
+                        planet_name, row.get("start_degree"), significators["cusps"]
+                    )
+                    row["end_combined_value"] = _transit_combined_value(
+                        planet_name, row.get("end_degree"), significators["cusps"]
+                    )
+                    row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                        planet_name, row.get("start_degree"), significators["cusps"],
+                        row.get("start_timestamp"), prediction_request,
+                    )
+                    row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                        planet_name, row.get("end_degree"), significators["cusps"],
+                        row.get("end_timestamp"), prediction_request,
+                    )
+                    row["location_value"] = row.get("start_location_value") or row.get("location_value")
 
             slow_abbreviations = {PLANET_ABBREVIATIONS.get(name, name) for name in slow_planets}
             category_sections.append({
