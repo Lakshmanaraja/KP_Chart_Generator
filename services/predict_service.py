@@ -29,7 +29,6 @@ from pdf.mobile_report import H as MOBILE_H, W as MOBILE_W, render_mobile_pdf
 from services.chart_service import compute_kp_json
 from services.dasa_service import calculate_antaras, calculate_bhuktis, compute_major_dasha
 from services.planet_lord_summary_service import PLANET_ABBREVIATIONS, _calculate as calculate_planet_summary
-from services.matcher_service import house_of_degree
 from services.report_service import NoTraitsFoundError, _pdf
 from services.transit_service import get_star_transits_for_cusps
 from utils.date_utils import find_sub_lord_recursive, get_moon_longitude, get_nak_charan_and_pos, to_julian_day
@@ -421,63 +420,6 @@ def _prediction_significators(
             for planet, value in cuspal_link_values.items()
         },
     }
-
-
-def _time_science_combined_value(
-    planet: str,
-    planet_data: dict[str, Any],
-    cusps: list[dict[str, Any]],
-    own_house: int | str | None,
-) -> str:
-    """Format PL-NL-SU-SS-SK like the Time Science Combined row in Dasa Analysis."""
-    roles = (
-        (planet, None),
-        (planet_data.get("nakshatra_lord"), None),
-        (planet_data.get("sub_lord"), "sub_lord"),
-        (planet_data.get("sub_sub_lord"), "sub_sub_lord"),
-        (planet_data.get("sub_sub_sub_lord"), "sub_sub_sub_lord"),
-    )
-    values: list[str] = []
-    for index, (role, cusp_column) in enumerate(roles):
-        if not role:
-            continue
-        bhavas = (
-            sorted({int(cusp["house_id"]) for cusp in cusps
-                    if cusp.get(cusp_column) == role and cusp.get("house_id") is not None})
-            if cusp_column else []
-        )
-        if not bhavas and own_house is not None:
-            try:
-                bhavas = [int(own_house)]
-            except (TypeError, ValueError):
-                bhavas = []
-        abbreviation = PLANET_ABBREVIATIONS.get(str(role), str(role))
-        if index == 0:
-            abbreviation = abbreviation.upper()
-        values.append(f"{abbreviation}({','.join(map(str, bhavas))})")
-    return "-".join(values)
-
-
-def _transit_combined_value(planet: str, degree: Any, cusps: list[dict[str, Any]]) -> str | None:
-    """Build a Time Science combined value from a transit planet's boundary degree."""
-    if degree is None or not planet:
-        return None
-    try:
-        degree = float(degree)
-        _, _, nakshatra_lord, _, position_in_nakshatra, nakshatra_size = get_nak_charan_and_pos(degree)
-        sub_lords = find_sub_lord_recursive(
-            position_in_nakshatra, nakshatra_size, nakshatra_lord, levels=3
-        )
-        own_house = house_of_degree(degree, cusps)
-    except (TypeError, ValueError, IndexError, KeyError):
-        return None
-    planet_data = {
-        "nakshatra_lord": nakshatra_lord,
-        "sub_lord": sub_lords[0] if len(sub_lords) > 0 else None,
-        "sub_sub_lord": sub_lords[1] if len(sub_lords) > 1 else None,
-        "sub_sub_sub_lord": sub_lords[2] if len(sub_lords) > 2 else None,
-    }
-    return _time_science_combined_value(planet, planet_data, cusps, own_house)
 
 
 def _transit_location_and_cuspal_values(
@@ -979,10 +921,9 @@ def _render_period_table(
                     str(row.get(column, "")), row.get("start"), row.get("end"), mark_font_size,
                     row.get("tick_color", mark_tick_color), row.get("show_tick"), row.get("location_value"),
                 ))
-            elif column in {"start", "end"} and (row.get(f"{column}_cuspal_link_value") or row.get(f"{column}_combined_value")):
+            elif column in {"start", "end"} and row.get(f"{column}_cuspal_link_value"):
                 summary_size = boundary_font_size or max(4.8, mark_font_size - 1.4)
-                summary_value = row.get(f"{column}_cuspal_link_value") or row.get(f"{column}_combined_value")
-                summary = re.sub(r"(\([^)]*\))", r"<nobr>\1</nobr>", str(summary_value))
+                summary = re.sub(r"(\([^)]*\))", r"<nobr>\1</nobr>", str(row[f"{column}_cuspal_link_value"]))
                 rendered_row.append(cell(
                     f"{row.get(column, '')}<br/><font size=\"{summary_size}\" color=\"#64748B\">{summary}</font>"
                 ))
@@ -1065,16 +1006,20 @@ def _marriage_significator_story(
         for row in transit_entries:
             planet_name = row.get("planet_name")
             if planet_name:
-                row["start_combined_value"] = _transit_combined_value(planet_name, row.get("start_degree"), natal_cusps)
-                row["end_combined_value"] = _transit_combined_value(planet_name, row.get("end_degree"), natal_cusps)
-                row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                start_location, start_cuspal = _transit_location_and_cuspal_values(
                     planet_name, row.get("start_degree"), natal_cusps,
                 )
-                row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                _, end_cuspal = _transit_location_and_cuspal_values(
                     planet_name, row.get("end_degree"), natal_cusps,
                 )
-                row["location_value"] = row.get("start_location_value") or row.get("location_value")
-                row["location_value"] = row.get("start_location_value") or row.get("location_value")
+                if is_cuspal_interlink:
+                    row["location_value"] = None
+                    row["start_cuspal_link_value"] = start_cuspal
+                    row["end_cuspal_link_value"] = end_cuspal
+                else:
+                    row["location_value"] = start_location
+                    row["start_cuspal_link_value"] = None
+                    row["end_cuspal_link_value"] = None
         edited_transits = []
         for row in transit_entries:
             override = overrides.get(_prediction_item_key(row["planet"], "Transit", row["start"], row["end"]))
@@ -1137,7 +1082,7 @@ def _marriage_significator_story(
     story.append(Paragraph("Primary Significators", level1_style))
     for category in ("location", "cuspal_interlink"):
         label = "Location" if category == "location" else "Cuspal Interlink"
-    add_category(primary_bhava, label, bhava_significators[primary_bhava][category])
+        add_category(primary_bhava, label, bhava_significators[primary_bhava][category])
     story.append(Paragraph("Secondary Significators", level1_style))
     for bhava in target_bhavas[1:]:
         for category in ("location", "cuspal_interlink"):
@@ -1733,19 +1678,20 @@ def calculate_prediction_core(
             for row in transit_entries:
                 planet_name = row.get("planet_name")
                 if planet_name:
-                    row["start_combined_value"] = _transit_combined_value(
-                        planet_name, row.get("start_degree"), significators["cusps"]
-                    )
-                    row["end_combined_value"] = _transit_combined_value(
-                        planet_name, row.get("end_degree"), significators["cusps"]
-                    )
-                    row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                    start_location, start_cuspal = _transit_location_and_cuspal_values(
                         planet_name, row.get("start_degree"), significators["cusps"],
                     )
-                    row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                    _, end_cuspal = _transit_location_and_cuspal_values(
                         planet_name, row.get("end_degree"), significators["cusps"],
                     )
-                    row["location_value"] = row.get("start_location_value") or row.get("location_value")
+                    if category == "cuspal_interlink":
+                        row["location_value"] = None
+                        row["start_cuspal_link_value"] = start_cuspal
+                        row["end_cuspal_link_value"] = end_cuspal
+                    else:
+                        row["location_value"] = start_location
+                        row["start_cuspal_link_value"] = None
+                        row["end_cuspal_link_value"] = None
 
             slow_abbreviations = {PLANET_ABBREVIATIONS.get(name, name) for name in slow_planets}
             category_sections.append({
