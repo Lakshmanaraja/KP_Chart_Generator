@@ -76,8 +76,6 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
                 return int(house["house_id"])
         return planet.get("house", "")
 
-    planet_locations = {planet["planet_name"]: location(planet) for planet in planets}
-
     planets_by_name = {planet["planet_name"]: planet for planet in planets}
     override = options.moon_override if options.moon_override_enabled else None
 
@@ -126,7 +124,7 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             if not name:
                 return "-"
             name_abbreviation = PLANET_ABBREVIATIONS.get(name, name)
-            house = planet_locations.get(name, "-")
+            house = row_location
             return f"{name_abbreviation.upper() if primary else name_abbreviation}({house})"
 
         location_columns = {
