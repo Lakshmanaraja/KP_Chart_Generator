@@ -136,18 +136,18 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         }
         location_value = " - ".join(location_columns.values())
         cuspal_parts = []
-        for lord_field, bhava_field in (
-            ("nakshatra_lord", "nl_bhavas"),
-            ("su_lord", "su_bhavas"),
-            ("ss_lord", "ss_bhavas"),
-            ("sk_lord", "sk_bhavas"),
+        for lord_field, summary_field in (
+            ("nakshatra_lord", "nl"),
+            ("sub_lord", "su"),
+            ("sub_sub_lord", "ss"),
+            ("sub_sub_sub_lord", "sk"),
         ):
             lord = item.get(lord_field)
             if not lord:
                 continue
             bhavas = (
                 _star_bhavas(item, houses) if lord_field == "nakshatra_lord"
-                else {"su_lord": su["bhavas"], "ss_lord": ss["bhavas"], "sk_lord": sk["bhavas"]}[lord_field]
+                else {"su": su["bhavas"], "ss": ss["bhavas"], "sk": sk["bhavas"]}[summary_field]
             )
             lord_abbr = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
             bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
