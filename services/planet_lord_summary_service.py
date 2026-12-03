@@ -135,7 +135,7 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             "sk": location_entry(item.get("sub_sub_sub_lord")),
         }
         location_value = " - ".join(location_columns.values())
-        cuspal_parts = []
+        cuspal_parts = [location_entry(planet["planet_name"], primary=True)]
         for lord_field, summary_field in (
             ("nakshatra_lord", "nl"),
             ("sub_lord", "su"),
