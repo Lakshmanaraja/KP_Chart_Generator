@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from io import BytesIO
 import re
 import base64
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import HTTPException
@@ -359,6 +360,8 @@ def _prediction_significators(
     by_bhava: dict[int, dict[str, list[str]]] = {}
     planet_rows = {row["planet_name"]: row for row in summary["rows"]}
     combined_values: dict[str, str] = {}
+    location_values: dict[str, str] = {}
+    cuspal_link_values: dict[str, str] = {}
     cusp_rows = chart.get("houses", [])
     lord_columns = (
         ("nl_lord", "nl_bhavas"),
@@ -367,7 +370,8 @@ def _prediction_significators(
         ("sk_lord", "sk_bhavas"),
     )
     for planet, row in planet_rows.items():
-        values = [f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({row.get('location', '-')})"]
+        location_values[planet] = row.get("location_value") or f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({row.get('location', '-')})"
+        values = [location_values[planet]]
         for lord_field, bhava_field in lord_columns:
             lord = row.get(lord_field)
             if not lord:
@@ -377,6 +381,7 @@ def _prediction_significators(
             bhava_text = ",".join(str(value) for value in linked_planet_bhavas) if linked_planet_bhavas else "-"
             values.append(f"{abbreviation}({bhava_text})")
         combined_values[planet] = "-".join(values)
+        cuspal_link_values[planet] = row.get("cuspal_link_value") or "-".join(values[1:])
 
     for bhava in bhavas:
         located: list[str] = []
@@ -404,7 +409,17 @@ def _prediction_significators(
         "bhavas": by_bhava,
         "cusps": cusp_rows,
         "combined_values": combined_values,
+        "location_values": location_values,
+        "cuspal_link_values": cuspal_link_values,
         "planet_lord_values": planet_lord_values,
+        "planet_location_values": {
+            PLANET_ABBREVIATIONS.get(planet, planet): value
+            for planet, value in location_values.items()
+        },
+        "planet_cuspal_link_values": {
+            PLANET_ABBREVIATIONS.get(planet, planet): value
+            for planet, value in cuspal_link_values.items()
+        },
     }
 
 
@@ -465,10 +480,42 @@ def _transit_combined_value(planet: str, degree: Any, cusps: list[dict[str, Any]
     return _time_science_combined_value(planet, planet_data, cusps, own_house)
 
 
+def _transit_location_and_cuspal_values(
+    planet: str, degree: Any, cusps: list[dict[str, Any]]
+) -> tuple[str | None, str | None]:
+    if degree is None or not planet:
+        return None, None
+    try:
+        degree = float(degree)
+        _, _, nakshatra_lord, _, position_in_nakshatra, nakshatra_size = get_nak_charan_and_pos(degree)
+        sub_lords = find_sub_lord_recursive(position_in_nakshatra, nakshatra_size, nakshatra_lord, levels=3)
+        transit_planet = {
+            "name": planet,
+            "deg": degree,
+            "nakshatra_lord": nakshatra_lord,
+            "sub_lord": sub_lords[0] if len(sub_lords) > 0 else None,
+            "sub_sub_lord": sub_lords[1] if len(sub_lords) > 1 else None,
+            "sub_sub_sub_lord": sub_lords[2] if len(sub_lords) > 2 else None,
+        }
+        summary = calculate_planet_summary(
+            {"cusps": cusps, "planets": [transit_planet]},
+            SimpleNamespace(
+                moon_override_enabled=False, moon_override=None,
+                location_include=True, include_original_moon=False,
+            ),
+        )
+    except (TypeError, ValueError, IndexError, KeyError, HTTPException):
+        return None, None
+    row = next(iter(summary.get("rows", [])), None)
+    return (row.get("location_value"), row.get("cuspal_link_value")) if row else (None, None)
+
+
 def _dba_planet_periods(
     dba: dict[str, Any],
     selected_planets: set[str],
     combined_values: dict[str, str] | None = None,
+    location_values: dict[str, str] | None = None,
+    cuspal_link_values: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return matching periods plus date-hidden ancestors needed to show their hierarchy."""
     records: dict[tuple[str, str, str, str], dict[str, Any]] = {}
@@ -485,7 +532,14 @@ def _dba_planet_periods(
             "start": raw_start[:10],
             "end": raw_end[:10],
             "show_dates": str(planet) in selected_planets,
-            "combined_value": combined_values.get(str(planet)) if combined_values and str(planet) in selected_planets else None,
+            "combined_value": (
+                cuspal_link_values.get(str(planet)) if cuspal_link_values and str(planet) in selected_planets
+                else location_values.get(str(planet)) if location_values and str(planet) in selected_planets
+                else combined_values.get(str(planet)) if combined_values and str(planet) in selected_planets
+                else None
+            ),
+            "location_value": location_values.get(str(planet)) if location_values and str(planet) in selected_planets else None,
+            "cuspal_link_value": cuspal_link_values.get(str(planet)) if cuspal_link_values and str(planet) in selected_planets else None,
         })
         record["show_dates"] = record["show_dates"] or str(planet) in selected_planets
         return key
@@ -717,13 +771,15 @@ class TransitPlanetCell(Flowable):
     def __init__(
         self, planet: str, start: Any, end: Any, font_size: float,
         tick_color: str = "#16A34A", show_tick: bool | None = None,
+        location_value: str | None = None,
     ):
         super().__init__()
         self.planet = planet
         self.long_period = _period_exceeds_six_months(start, end) if show_tick is None else show_tick
         self.font_size = font_size
         self.tick_color = tick_color
-        self.height = font_size + 2
+        self.location_value = location_value
+        self.height = font_size + (font_size - 1 if location_value else 2) + 3
 
     def wrap(self, avail_width, avail_height):
         self.width = avail_width
@@ -733,7 +789,11 @@ class TransitPlanetCell(Flowable):
         canvas = self.canv
         canvas.setFillColor(colors.HexColor("#1E293B"))
         canvas.setFont("Helvetica", self.font_size)
-        canvas.drawString(0, 1, self.planet)
+        canvas.drawString(0, self.height - self.font_size - 1, self.planet)
+        if self.location_value:
+            canvas.setFillColor(colors.HexColor("#64748B"))
+            canvas.setFont("Helvetica", max(4.8, self.font_size - 1.4))
+            canvas.drawString(0, 0, self.location_value)
         if self.long_period:
             x = canvas.stringWidth(self.planet, "Helvetica", self.font_size) + 3
             y = self.height / 2 + 1
@@ -863,6 +923,7 @@ def _merge_transit_periods(
                 "planet": PLANET_ABBREVIATIONS.get(planet, planet),
                 "start": current_start.isoformat(),
                 "end": current_end.isoformat(),
+                "location_value": f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({bhava})",
             }
             if include_boundary_values:
                 item.update({
@@ -914,11 +975,12 @@ def _render_period_table(
             if mark_long_periods and column == "planet":
                 rendered_row.append(TransitPlanetCell(
                     str(row.get(column, "")), row.get("start"), row.get("end"), mark_font_size,
-                    row.get("tick_color", mark_tick_color), row.get("show_tick"),
+                    row.get("tick_color", mark_tick_color), row.get("show_tick"), row.get("location_value"),
                 ))
-            elif column in {"start", "end"} and row.get(f"{column}_combined_value"):
+            elif column in {"start", "end"} and (row.get(f"{column}_cuspal_link_value") or row.get(f"{column}_combined_value")):
                 summary_size = boundary_font_size or max(4.8, mark_font_size - 1.4)
-                summary = re.sub(r"(\([^)]*\))", r"<nobr>\1</nobr>", str(row[f"{column}_combined_value"]))
+                summary_value = row.get(f"{column}_cuspal_link_value") or row.get(f"{column}_combined_value")
+                summary = re.sub(r"(\([^)]*\))", r"<nobr>\1</nobr>", str(summary_value))
                 rendered_row.append(cell(
                     f"{row.get(column, '')}<br/><font size=\"{summary_size}\" color=\"#64748B\">{summary}</font>"
                 ))
@@ -1002,10 +1064,12 @@ def _marriage_significator_story(
             for row in transit_entries:
                 planet_name = row.get("planet_name")
                 if planet_name:
-                    row["start_combined_value"] = _transit_combined_value(
+                    row["start_combined_value"] = _transit_combined_value(planet_name, row.get("start_degree"), natal_cusps)
+                    row["end_combined_value"] = _transit_combined_value(planet_name, row.get("end_degree"), natal_cusps)
+                    row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
                         planet_name, row.get("start_degree"), natal_cusps
                     )
-                    row["end_combined_value"] = _transit_combined_value(
+                    row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
                         planet_name, row.get("end_degree"), natal_cusps
                     )
         edited_transits = []
@@ -1045,7 +1109,9 @@ def _marriage_significator_story(
         entries = _dba_planet_periods(
             dba,
             selected,
-            combined_values if is_cuspal_interlink else None,
+            None,
+            significators["location_values"] if not is_cuspal_interlink else None,
+            significators["cuspal_link_values"] if is_cuspal_interlink else None,
         )
         edited_entries = []
         for row in entries:
@@ -1637,7 +1703,9 @@ def calculate_prediction_core(
             dba_entries = _dba_planet_periods(
                 dba,
                 selected,
-                significators["combined_values"] if category == "cuspal_interlink" else None,
+                None,
+                significators["location_values"] if category == "location" else None,
+                significators["cuspal_link_values"] if category == "cuspal_interlink" else None,
             )
             dba_tree = _nest_dba_periods(dba_entries)
             transit_entries = _merge_transit_periods(
@@ -1666,6 +1734,12 @@ def calculate_prediction_core(
                             planet_name, row.get("start_degree"), significators["cusps"]
                         )
                         row["end_combined_value"] = _transit_combined_value(
+                            planet_name, row.get("end_degree"), significators["cusps"]
+                        )
+                        row["start_location_value"], row["start_cuspal_link_value"] = _transit_location_and_cuspal_values(
+                            planet_name, row.get("start_degree"), significators["cusps"]
+                        )
+                        row["end_location_value"], row["end_cuspal_link_value"] = _transit_location_and_cuspal_values(
                             planet_name, row.get("end_degree"), significators["cusps"]
                         )
 
@@ -1700,6 +1774,8 @@ def calculate_prediction_core(
         "transits": transits,
         "significators": significators,
         "planet_lord_values": significators["planet_lord_values"],
+        "planet_location_values": significators["planet_location_values"],
+        "planet_cuspal_link_values": significators["planet_cuspal_link_values"],
     }
 
 
@@ -1711,6 +1787,7 @@ def get_prediction_data(request: PredictionPeriodsRequest) -> dict[str, Any]:
         for key in (
             "from_date", "end_date_exclusive", "duration_years", "primary_bhava",
             "secondary_bhavas", "report_title", "summary", "sections", "planet_lord_values",
+            "planet_location_values", "planet_cuspal_link_values",
         )
     }
 

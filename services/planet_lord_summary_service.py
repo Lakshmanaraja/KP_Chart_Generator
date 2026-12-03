@@ -119,8 +119,29 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         su = lord_data(item.get("sub_lord"), "sub_lord", row_location)
         ss = lord_data(item.get("sub_sub_lord"), "sub_sub_lord", row_location)
         sk = lord_data(item.get("sub_sub_sub_lord"), "sub_sub_sub_lord", row_location)
+        abbreviation = PLANET_ABBREVIATIONS.get(planet["planet_name"], planet["planet_name"])
+        location_value = f"{abbreviation.upper()}({row_location})"
+        cuspal_parts = []
+        for lord_field, bhava_field in (
+            ("nakshatra_lord", "nl_bhavas"),
+            ("su_lord", "su_bhavas"),
+            ("ss_lord", "ss_bhavas"),
+            ("sk_lord", "sk_bhavas"),
+        ):
+            lord = item.get(lord_field)
+            if not lord:
+                continue
+            bhavas = (
+                _star_bhavas(item, houses) if lord_field == "nakshatra_lord"
+                else {"su_lord": su["bhavas"], "ss_lord": ss["bhavas"], "sk_lord": sk["bhavas"]}[lord_field]
+            )
+            lord_abbr = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
+            bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
+            cuspal_parts.append(f"{lord_abbr}({bhava_text})")
         rows.append({
             "planet_name": planet["planet_name"], "location": row_location,
+            "location_value": location_value,
+            "cuspal_link_value": "-".join(cuspal_parts),
             "nl_lord": item.get("nakshatra_lord"), "nl_bhavas": _star_bhavas(item, houses),
             "su_lord": su["lord"], "su_bhavas": su["bhavas"],
             "ss_lord": ss["lord"], "ss_bhavas": ss["bhavas"],
