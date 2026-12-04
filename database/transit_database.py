@@ -1,5 +1,10 @@
 from supabase import create_client
 
+TRANSIT_PLANETS = (
+    "Sun", "Moon", "Mercury", "Venus", "Mars",
+    "Jupiter", "Saturn", "Rahu", "Ketu",
+)
+
 class TransitDatabase:
 
     def __init__(self, url, key):
@@ -74,27 +79,29 @@ class TransitDatabase:
         return self.get_star_transits_for_date_range(start_date, end_date)
 
     def get_star_transits_for_date_range(self, start_date: str, end_date: str):
-        """Return star transit intervals overlapping an exact inclusive date window."""
+        """Return overlapping transit intervals using the planet/date indexes."""
         page_size = 1000
-        offset = 0
         rows = []
-        while True:
-            page = (
-                self.supabase
-                .table("planet_transits")
-                .select("id, planet, longitude_start, longitude_end, nakshatra, entry_datetime, exit_datetime")
-                .gte("exit_datetime", start_date)
-                .lte("entry_datetime", end_date)
-                .order("entry_datetime")
-                .order("id")
-                .range(offset, offset + page_size - 1)
-                .execute()
-                .data
-            )
-            rows.extend(page)
-            if len(page) < page_size:
-                break
-            offset += page_size
+        for planet in TRANSIT_PLANETS:
+            offset = 0
+            while True:
+                page = (
+                    self.supabase
+                    .table("planet_transits")
+                    .select("id, planet, longitude_start, longitude_end, nakshatra, entry_datetime, exit_datetime")
+                    .eq("planet", planet)
+                    .gte("exit_datetime", start_date)
+                    .lte("entry_datetime", end_date)
+                    .order("entry_datetime")
+                    .order("id")
+                    .range(offset, offset + page_size - 1)
+                    .execute()
+                    .data
+                )
+                rows.extend(page)
+                if len(page) < page_size:
+                    break
+                offset += page_size
         return rows
     
     # def get_kp_planet_star_sub_transits(
