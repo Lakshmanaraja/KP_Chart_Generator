@@ -951,6 +951,19 @@ def _marriage_significator_story(
     transit_rows = transits.get("transit_periods", [])
     slow_planets = {"Jupiter", "Saturn", "Rahu", "Ketu"}
     location_transit_intervals: dict[int, set[tuple[str, str, str]]] = {}
+    transit_summary_cache: dict[tuple[str, float], tuple[str | None, str | None]] = {}
+
+    def transit_summary(planet: str, degree: Any) -> tuple[str | None, str | None]:
+        try:
+            key = (planet, float(degree))
+        except (TypeError, ValueError):
+            return _transit_location_and_cuspal_values(planet, degree, natal_cusps)
+        if key not in transit_summary_cache:
+            transit_summary_cache[key] = _transit_location_and_cuspal_values(
+                planet, degree, natal_cusps,
+            )
+        return transit_summary_cache[key]
+
     overrides = _prediction_override_map(item_overrides)
     selection_is_authoritative = item_overrides is not None
 
@@ -999,17 +1012,14 @@ def _marriage_significator_story(
         for row in transit_entries:
             planet_name = row.get("planet_name")
             if planet_name:
-                start_location, start_cuspal = _transit_location_and_cuspal_values(
-                    planet_name, row.get("start_degree"), natal_cusps,
-                )
-                _, end_cuspal = _transit_location_and_cuspal_values(
-                    planet_name, row.get("end_degree"), natal_cusps,
-                )
                 if is_cuspal_interlink:
+                    _, start_cuspal = transit_summary(planet_name, row.get("start_degree"))
+                    _, end_cuspal = transit_summary(planet_name, row.get("end_degree"))
                     row["location_value"] = None
                     row["start_cuspal_link_value"] = start_cuspal
                     row["end_cuspal_link_value"] = end_cuspal
                 else:
+                    start_location, _ = transit_summary(planet_name, row.get("start_degree"))
                     row["location_value"] = start_location
                     row["start_cuspal_link_value"] = None
                     row["end_cuspal_link_value"] = None
@@ -1632,6 +1642,19 @@ def calculate_prediction_core(
     transit_rows = transits.get("transit_periods", [])
     slow_planets = {"Jupiter", "Saturn", "Rahu", "Ketu"}
     full_planet_names = {abbreviation: planet for planet, abbreviation in PLANET_ABBREVIATIONS.items()}
+    transit_summary_cache: dict[tuple[str, float], tuple[str | None, str | None]] = {}
+
+    def transit_summary(planet: str, degree: Any) -> tuple[str | None, str | None]:
+        try:
+            key = (planet, float(degree))
+        except (TypeError, ValueError):
+            return _transit_location_and_cuspal_values(planet, degree, significators["cusps"])
+        if key not in transit_summary_cache:
+            transit_summary_cache[key] = _transit_location_and_cuspal_values(
+                planet, degree, significators["cusps"],
+            )
+        return transit_summary_cache[key]
+
     win_start = _parse_event_date(transits.get("from_date"))
     win_end_excl = _parse_event_date(transits.get("end_date_exclusive"))
     sections: list[dict[str, Any]] = []
@@ -1671,17 +1694,14 @@ def calculate_prediction_core(
             for row in transit_entries:
                 planet_name = row.get("planet_name")
                 if planet_name:
-                    start_location, start_cuspal = _transit_location_and_cuspal_values(
-                        planet_name, row.get("start_degree"), significators["cusps"],
-                    )
-                    _, end_cuspal = _transit_location_and_cuspal_values(
-                        planet_name, row.get("end_degree"), significators["cusps"],
-                    )
                     if category == "cuspal_interlink":
+                        _, start_cuspal = transit_summary(planet_name, row.get("start_degree"))
+                        _, end_cuspal = transit_summary(planet_name, row.get("end_degree"))
                         row["location_value"] = None
                         row["start_cuspal_link_value"] = start_cuspal
                         row["end_cuspal_link_value"] = end_cuspal
                     else:
+                        start_location, _ = transit_summary(planet_name, row.get("start_degree"))
                         row["location_value"] = start_location
                         row["start_cuspal_link_value"] = None
                         row["end_cuspal_link_value"] = None
