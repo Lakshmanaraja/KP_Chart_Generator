@@ -186,13 +186,9 @@ def get_transit_periods(request: PredictionPeriodsRequest, *, consolidate_house_
     interval_start, interval_end = _transit_window(start_date, end_date, request.timezone)
     requested_start = datetime.fromisoformat(interval_start).astimezone(timezone.utc)
     requested_end = datetime.fromisoformat(interval_end).astimezone(timezone.utc)
-    # Marriage reports need the beginning of a continuous bhava transit even
-    # when its nakshatra rows started before the selected report window.
-    query_start = interval_start
-    if consolidate_house_periods:
-        history_start = add_calendar_years(start_date, -5)
-        query_start, _ = _transit_window(history_start, end_date, request.timezone)
-    rows = get_star_transits_for_cusps(cusps, query_start, interval_end)
+    # Query only the selected window. The transit query itself includes rows
+    # that began before the window when their exit date overlaps its start.
+    rows = get_star_transits_for_cusps(cusps, interval_start, interval_end)
     group = bhava_group(request.bhava_number)
     secondary = [bhava for bhava in group if bhava != request.bhava_number]
     candidates = []
@@ -206,10 +202,7 @@ def get_transit_periods(request: PredictionPeriodsRequest, *, consolidate_house_
         except (KeyError, TypeError, ValueError):
             continue
         if row_start >= requested_end or row_end <= requested_start:
-            # Keep pre-window rows during the history scan; they may join a
-            # continuous bhava period that overlaps the requested window.
-            if not (consolidate_house_periods and row_end <= requested_start):
-                continue
+            continue
         candidates.append({
             **row,
             "actual_bhava": actual_bhava,
