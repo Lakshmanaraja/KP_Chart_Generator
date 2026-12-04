@@ -4,8 +4,10 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta, timezone
 from io import BytesIO
+import logging
 import re
 import base64
+import time as time_module
 from types import SimpleNamespace
 from typing import Any
 
@@ -33,6 +35,8 @@ from services.report_service import NoTraitsFoundError, _pdf
 from services.transit_service import get_star_transits_for_cusps
 from utils.date_utils import find_sub_lord_recursive, get_moon_longitude, get_nak_charan_and_pos, to_julian_day
 
+
+logger = logging.getLogger(__name__)
 
 BHAVA_GROUPS = ((1, 5, 9), (2, 6, 10), (3, 7, 11), (4, 8, 12))
 
@@ -1626,6 +1630,7 @@ def calculate_prediction_core(
     reference_date: date | None = None,
 ) -> dict[str, Any]:
     """Calculate the canonical prediction result shared by APIs, validation and PDFs."""
+    request_started = time_module.perf_counter()
     if target_bhavas is None:
         target_bhavas = PREDICTION_BHAVA_GROUPS.get(request.bhava_number)
     if target_bhavas is None:
@@ -1636,9 +1641,25 @@ def calculate_prediction_core(
         target_bhavas = (request.bhava_number, *(bhava for bhava in group if bhava != request.bhava_number))
     primary_bhava = target_bhavas[0]
     prediction_request = request.model_copy(update={"bhava_number": primary_bhava})
+    stage_started = time_module.perf_counter()
     dba = get_dba_periods(prediction_request)
+    logger.info(
+        "prediction_core stage=dba_complete elapsed_ms=%d bhava=%d",
+        int((time_module.perf_counter() - stage_started) * 1000), primary_bhava,
+    )
+    stage_started = time_module.perf_counter()
     transits = get_transit_periods(prediction_request, consolidate_house_periods=True)
+    logger.info(
+        "prediction_core stage=transits_complete elapsed_ms=%d rows=%d bhava=%d",
+        int((time_module.perf_counter() - stage_started) * 1000),
+        len(transits.get("transit_periods", [])), primary_bhava,
+    )
+    stage_started = time_module.perf_counter()
     significators = _prediction_significators(prediction_request, target_bhavas)
+    logger.info(
+        "prediction_core stage=significators_complete elapsed_ms=%d bhavas=%d",
+        int((time_module.perf_counter() - stage_started) * 1000), len(target_bhavas),
+    )
     transit_rows = transits.get("transit_periods", [])
     slow_planets = {"Jupiter", "Saturn", "Rahu", "Ketu"}
     full_planet_names = {abbreviation: planet for planet, abbreviation in PLANET_ABBREVIATIONS.items()}
@@ -1724,6 +1745,12 @@ def calculate_prediction_core(
         })
 
     reference_date = reference_date or datetime.now(timezone(timedelta(hours=prediction_request.timezone))).date()
+    summary_items = _marriage_summary_items(significators, dba, transits, reference_date, target_bhavas, primary_bhava)
+    logger.info(
+        "prediction_core stage=complete elapsed_ms=%d transit_rows=%d summary_items=%d cached_boundaries=%d",
+        int((time_module.perf_counter() - request_started) * 1000),
+        len(transit_rows), len(summary_items), len(transit_summary_cache),
+    )
     return {
         "from_date": dba["from_date"],
         "end_date_exclusive": dba["end_date_exclusive"],
@@ -1731,7 +1758,7 @@ def calculate_prediction_core(
         "primary_bhava": primary_bhava,
         "secondary_bhavas": list(target_bhavas[1:]),
         "report_title": PREDICTION_TITLES.get(primary_bhava, f"Bhava {primary_bhava} Prediction"),
-        "summary": _marriage_summary_items(significators, dba, transits, reference_date, target_bhavas, primary_bhava),
+        "summary": summary_items,
         "sections": sections,
         "dba": dba,
         "transits": transits,
