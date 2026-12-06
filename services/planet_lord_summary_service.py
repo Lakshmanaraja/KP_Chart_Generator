@@ -135,6 +135,12 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             "sk": location_entry(item.get("sub_sub_sub_lord")),
         }
         location_value = " - ".join(location_columns.values())
+        nakshatra_lord = item.get("nakshatra_lord")
+        nakshatra_planet = planets_by_name.get(nakshatra_lord)
+        try:
+            nl_bhavas = [int(location(nakshatra_planet))] if nakshatra_planet else []
+        except (TypeError, ValueError):
+            nl_bhavas = []
         cuspal_parts = [location_entry(planet["planet_name"], primary=True)]
         for lord_field, summary_field in (
             ("nakshatra_lord", "nl"),
@@ -145,10 +151,12 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             lord = item.get(lord_field)
             if not lord:
                 continue
-            bhavas = (
-                _star_bhavas(item, houses) if lord_field == "nakshatra_lord"
-                else {"su": su["bhavas"], "ss": ss["bhavas"], "sk": sk["bhavas"]}[summary_field]
-            )
+            bhavas = {
+                "nl": nl_bhavas,
+                "su": su["bhavas"],
+                "ss": ss["bhavas"],
+                "sk": sk["bhavas"],
+            }[summary_field]
             lord_abbr = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
             bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
             cuspal_parts.append(f"{lord_abbr}({bhava_text})")
@@ -157,7 +165,7 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             "location_value": location_value,
             "location_columns": location_columns,
             "cuspal_link_value": "-".join(cuspal_parts),
-            "nl_lord": item.get("nakshatra_lord"), "nl_bhavas": _star_bhavas(item, houses),
+            "nl_lord": nakshatra_lord, "nl_bhavas": nl_bhavas,
             "su_lord": su["lord"], "su_bhavas": su["bhavas"],
             "ss_lord": ss["lord"], "ss_bhavas": ss["bhavas"],
             "sk_lord": sk["lord"], "sk_bhavas": sk["bhavas"],
