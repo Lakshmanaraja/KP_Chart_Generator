@@ -77,6 +77,8 @@ def render_annual_report(
     year: int,
     name: str,
     bhavas: dict[int, list[Interval]],
+    dba_bhavas: dict[int, list[Interval]],
+    dba_rows: list[tuple[int, str, str, str, float, float]],
     local_time: Callable[[float], datetime],
 ) -> bytes:
     title = f"Annual Report {year}"
@@ -105,7 +107,23 @@ def render_annual_report(
             for start, end in periods
         ]),
         PageBreak(),
+        Paragraph("Bhukthi and Antara periods by bhava", HEADING),
+        Paragraph(
+            "Bhukthi and Antara lords are assigned to their natal house locations. "
+            "Dasa periods provide the running hierarchy; a Dasa lord alone does not add a house period. "
+            "Intervals shorter than 15 days are omitted.",
+            BODY,
+        ),
     ]
+    dba_table_rows = [
+        (str(house), dasa, f"{level} — {planet}", format_time(start), format_time(end))
+        for house, dasa, level, planet, start, end in sorted(dba_rows, key=lambda row: (row[4], row[0], row[2], row[3]))
+    ]
+    if dba_table_rows:
+        story.append(_dba_date_table(dba_table_rows))
+    else:
+        story.append(Paragraph("No Bhukthi or Antara intervals of at least 15 days matched a natal house in this year.", BODY))
+    story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]
         for subheading, favorable, challenging in indicators:
@@ -123,6 +141,16 @@ def render_annual_report(
                 for item in [*opener, first_content]
             )
             story.extend([CondPageBreak(opener_height), *opener, _date_table(label, rows) if rows else empty])
+            dba_rows_for_topic = [
+                (status, format_time(start), format_time(end))
+                for status, start, end in topic_periods(dba_bhavas, favorable, challenging)
+            ]
+            story.extend([
+                Paragraph("DBA outlook", SUBHEADING),
+                _date_table("DBA", dba_rows_for_topic) if dba_rows_for_topic else Paragraph(
+                    "No Bhukthi or Antara periods match these bhava rules in the selected year.", BODY,
+                ),
+            ])
             opener = []
         story.append(Spacer(1, 20))
 
@@ -141,3 +169,23 @@ def render_annual_report(
 
     document.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
     return buffer.getvalue()
+
+
+def _dba_date_table(rows: list[tuple[str, str, str, str, str]]) -> LongTable:
+    return LongTable(
+        [("Bhava", "Dasa", "Linked Bhukthi / Antara", "From (local time)", "Until (exclusive)"), *rows],
+        colWidths=(TABLE_WIDTH * 0.09, TABLE_WIDTH * 0.13, TABLE_WIDTH * 0.23, TABLE_WIDTH * 0.275, TABLE_WIDTH * 0.275),
+        repeatRows=1,
+        hAlign="LEFT",
+        style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("TEXTCOLOR", (0, 1), (-1, -1), INK),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE]),
+            ("LINEBELOW", (0, -1), (-1, -1), 0.5, RULE),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]),
+    )

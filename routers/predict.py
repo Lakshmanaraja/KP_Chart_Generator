@@ -82,9 +82,9 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     saved = read_authorized_client(
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
-    name, bhavas, local_time = calculate_annual_transits(saved, payload.year)
+    name, bhavas, dba_bhavas, dba_rows, local_time = calculate_annual_transits(saved, payload.year)
     return Response(
-        render_annual_report(payload.year, name, bhavas, local_time),
+        render_annual_report(payload.year, name, bhavas, dba_bhavas, dba_rows, local_time),
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="annual-report-{payload.year}.pdf"',

@@ -9,7 +9,10 @@ import math
 from fastapi import HTTPException
 import swisseph as swe
 
+from models.schemas import PlanetLordSummaryRequest
 from services.chart_service import compute_kp_json
+from services.dasa_service import calculate_antaras, calculate_bhuktis, compute_major_dasha
+from services.planet_lord_summary_service import _calculate as calculate_planet_summary
 from utils.constants import PLANETS
 from utils.date_utils import to_julian_day
 
@@ -20,6 +23,7 @@ CHART_COLUMNS = (
 Interval = tuple[float, float]
 JULIAN_TOLERANCE = 1e-9
 MIN_PERIOD_DAYS = 30
+MIN_DBA_PERIOD_DAYS = 15
 
 
 def _signed_angle(degrees: float) -> float:
@@ -121,7 +125,7 @@ def topic_periods(
 
 def calculate_annual_transits(
     saved: dict, year: int
-) -> tuple[str, dict[int, list[Interval]], Callable[[float], datetime]]:
+) -> tuple[str, dict[int, list[Interval]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], Callable[[float], datetime]]:
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
         birth_time = time.fromisoformat(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
@@ -141,6 +145,21 @@ def calculate_annual_transits(
         cusps = sorted((house["full_degree"] % 360, house["house_id"]) for house in chart["houses"])
         if len(cusps) != 12 or len({angle for angle, _ in cusps}) != 12:
             raise ValueError("Unavailable cusps")
+        moon = next(planet for planet in chart["planets"] if planet.get("name") == "Moon")
+        moon_longitude = float(moon["deg"])
+        summary = calculate_planet_summary(
+            {"cusps": chart["houses"], "planets": chart["planets"]},
+            PlanetLordSummaryRequest(
+                date_of_birth=birth_date.isoformat(),
+                time_of_birth=birth_time.isoformat(timespec="seconds"),
+                latitude=lat, longitude=lon, timezone=offset, ayanamsa=ayanamsa,
+            ),
+        )
+        natal_locations = {
+            row["planet_name"]: int(row["location"])
+            for row in summary["rows"]
+            if row.get("location") is not None
+        }
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, swe.Error):
         raise HTTPException(422, "The saved chart needs valid birth details and all 12 natal cusps") from None
 
@@ -169,6 +188,39 @@ def calculate_annual_transits(
     def local_time(jd: float) -> datetime:
         return local_start + timedelta(seconds=round((jd - start) * 86400))
 
+    # DBA dates are generated in local birth time. Clip each Bhukthi and Antara
+    # to the selected local calendar year, then map its lord's natal location.
+    dba_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
+    dba_rows: list[tuple[int, str, str, str, float, float]] = []
+    birth_datetime = datetime.combine(birth_date, birth_time)
+    year_start = datetime(year, 1, 1)
+    year_end = datetime(year + 1, 1, 1)
+
+    def local_julian(value: datetime) -> float:
+        utc = value.replace(tzinfo=zone).astimezone(timezone.utc)
+        return to_julian_day(utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second)
+
+    try:
+        for mahadasha in compute_major_dasha(birth_datetime, moon_longitude):
+            for bhukti in calculate_bhuktis(mahadasha["planet"], mahadasha["start"], mahadasha["end"]):
+                candidates = [("Bhukthi", bhukti["planet"], bhukti["start"], bhukti["end"])]
+                candidates.extend(
+                    ("Antara", antara["planet"], antara["start"], antara["end"])
+                    for antara in calculate_antaras(bhukti["planet"], bhukti["start"], bhukti["end"])
+                )
+                for level, planet, period_start, period_end in candidates:
+                    house = natal_locations.get(planet)
+                    clipped_start = max(period_start, year_start)
+                    clipped_end = min(period_end, year_end)
+                    if (house is None or clipped_end <= clipped_start
+                            or clipped_end - clipped_start < timedelta(days=MIN_DBA_PERIOD_DAYS)):
+                        continue
+                    jd_start, jd_end = local_julian(clipped_start), local_julian(clipped_end)
+                    dba_bhavas[house].append((jd_start, jd_end))
+                    dba_rows.append((house, mahadasha["planet"], level, planet, jd_start, jd_end))
+    except (ValueError, TypeError, OverflowError, KeyError):
+        raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi and Antara periods") from None
+
     minimum_duration = MIN_PERIOD_DAYS
     return saved.get("name") or "", {
         house: [
@@ -176,4 +228,7 @@ def calculate_annual_transits(
             if period[1] - period[0] >= minimum_duration
         ]
         for house, periods in bhavas.items()
-    }, local_time
+    }, {
+        house: merge_periods(periods)
+        for house, periods in dba_bhavas.items()
+    }, dba_rows, local_time
