@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, time, timedelta, timezone
 from itertools import groupby
+import math
 
 from fastapi import HTTPException
 import swisseph as swe
