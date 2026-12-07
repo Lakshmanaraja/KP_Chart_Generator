@@ -126,7 +126,10 @@ def calculate_annual_transits(
         lat, lon = float(saved["latitude"]), float(saved["longitude"])
         if not (-90 < lat < 90 and -180 <= lon <= 180):
             raise ValueError("Invalid coordinates")
-        offset = float(saved["timezone"])
+        timezone_value = str(saved["timezone"]).strip().upper().removeprefix("UTC")
+        offset = float(timezone_value or "0")
+        if not math.isfinite(offset) or not -12 <= offset <= 14:
+            raise ValueError("Invalid timezone offset")
         zone = timezone(timedelta(hours=offset))
         ayanamsa = saved.get("ayanamsa") or "Lahiri"
         chart = compute_kp_json(
