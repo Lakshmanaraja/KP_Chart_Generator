@@ -19,6 +19,7 @@ CHART_COLUMNS = (
 )
 Interval = tuple[float, float]
 JULIAN_TOLERANCE = 1e-9
+MIN_PERIOD_DAYS = 30
 
 
 def _signed_angle(degrees: float) -> float:
@@ -168,4 +169,11 @@ def calculate_annual_transits(
     def local_time(jd: float) -> datetime:
         return local_start + timedelta(seconds=round((jd - start) * 86400))
 
-    return saved.get("name") or "", {house: merge_periods(p) for house, p in bhavas.items()}, local_time
+    minimum_duration = MIN_PERIOD_DAYS
+    return saved.get("name") or "", {
+        house: [
+            period for period in merge_periods(periods)
+            if period[1] - period[0] >= minimum_duration
+        ]
+        for house, periods in bhavas.items()
+    }, local_time

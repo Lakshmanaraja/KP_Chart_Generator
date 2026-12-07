@@ -7,7 +7,7 @@ from pypdf import PdfReader
 import pytest
 
 from routers.predict import router
-from services.annual_report_service import _crossings, merge_periods, topic_periods
+from services.annual_report_service import _crossings, merge_periods, topic_periods, MIN_PERIOD_DAYS
 
 CHART_ID = "00000000-0000-4000-8000-000000000001"
 CHART = {
@@ -35,6 +35,10 @@ def test_consolidation_preserves_gaps_and_labels_only_shared_time_mixed():
     assert topic_periods(bhavas, (7,), (6,)) == [
         ("Favorable", 1, 4), ("Mixed", 4, 5), ("Challenging", 5, 6), ("Favorable", 7, 9),
     ]
+
+
+def test_minimum_period_threshold_is_thirty_days():
+    assert MIN_PERIOD_DAYS == 30
 
 
 @pytest.fixture
@@ -68,7 +72,7 @@ def test_annual_report_pdf(client, request_year, expected_year):
     assert f"Annual Report {expected_year}" in pages[0]
     assert "Planetary transits by bhava" in pages[1]
     first_topic = next(index for index, page in enumerate(pages) if "Relationship with spouse" in page)
-    assert first_topic > 2
+    assert first_topic >= 2
     assert all("Until (exclusive)" in page for page in pages[1:first_topic])
     text = "\n".join(pages[first_topic:])
     for heading in (
