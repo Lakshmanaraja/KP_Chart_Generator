@@ -145,8 +145,8 @@ def calculate_annual_transits(
         cusps = sorted((house["full_degree"] % 360, house["house_id"]) for house in chart["houses"])
         if len(cusps) != 12 or len({angle for angle, _ in cusps}) != 12:
             raise ValueError("Unavailable cusps")
-        moon = next(planet for planet in chart["planets"] if planet.get("name") == "Moon")
-        moon_longitude = float(moon["deg"])
+        moon = next(planet for planet in chart["planets"] if planet.get("planet_name") == "Moon")
+        moon_longitude = float(moon["full_degree"])
         summary = calculate_planet_summary(
             {"cusps": chart["houses"], "planets": chart["planets"]},
             PlanetLordSummaryRequest(
