@@ -125,7 +125,7 @@ def topic_periods(
 
 def calculate_annual_transits(
     saved: dict, year: int
-) -> tuple[str, dict[int, list[Interval]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], Callable[[float], datetime]]:
+) -> tuple[str, dict[int, list[Interval]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
         birth_time = time.fromisoformat(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
@@ -160,6 +160,14 @@ def calculate_annual_transits(
             for row in summary["rows"]
             if row.get("location") is not None
         }
+        natal_cuspal_interlinks = {
+            row["planet_name"]: sorted({
+                int(bhava)
+                for field in ("su_bhavas", "ss_bhavas", "sk_bhavas")
+                for bhava in (row.get(field) or [])
+            } - ({int(row["location"])} if row.get("location") is not None else set()))
+            for row in summary["rows"]
+        }
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, swe.Error):
         raise HTTPException(422, "The saved chart needs valid birth details and all 12 natal cusps") from None
 
@@ -192,6 +200,7 @@ def calculate_annual_transits(
     # to the selected local calendar year, then map its lord's natal location.
     dba_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
     dba_rows: list[tuple[int, str, str, str, float, float]] = []
+    dba_cuspal_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
     birth_datetime = datetime.combine(birth_date, birth_time)
     year_start = datetime(year, 1, 1)
     year_end = datetime(year + 1, 1, 1)
@@ -218,6 +227,8 @@ def calculate_annual_transits(
                     jd_start, jd_end = local_julian(clipped_start), local_julian(clipped_end)
                     dba_bhavas[house].append((jd_start, jd_end))
                     dba_rows.append((house, mahadasha["planet"], level, planet, jd_start, jd_end))
+                    for interlinked_bhava in natal_cuspal_interlinks.get(planet, []):
+                        dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))
     except (ValueError, TypeError, OverflowError, KeyError):
         raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi and Antara periods") from None
 
@@ -231,4 +242,7 @@ def calculate_annual_transits(
     }, {
         house: merge_periods(periods)
         for house, periods in dba_bhavas.items()
-    }, dba_rows, local_time
+    }, dba_rows, {
+        house: merge_periods(periods)
+        for house, periods in dba_cuspal_bhavas.items()
+    }, local_time

@@ -38,8 +38,9 @@ TOPICS = (
         ("Job", (6,), (5,)),
         ("Business", (10,), (9,)),
     )),
-    ("Travel", "Travel outlook", "These periods describe the astrological outlook for travel plans.", (
-        ("", (3,), (2, 4)),
+    ("Travel", "", "These periods describe the astrological outlook for travel plans.", (
+        ("Local travel", (3,), (2, 4)),
+        ("Long distance travel", (9,), (8,)),
     )),
     ("House building or land purchase", "Property outlook", "These periods describe the astrological outlook for building a house or buying land.", (
         ("", (4,), (3,)),
@@ -79,6 +80,7 @@ def render_annual_report(
     bhavas: dict[int, list[Interval]],
     dba_bhavas: dict[int, list[Interval]],
     dba_rows: list[tuple[int, str, str, str, float, float]],
+    dba_cuspal_bhavas: dict[int, list[Interval]],
     local_time: Callable[[float], datetime],
 ) -> bytes:
     title = f"Annual Report {year}"
@@ -124,9 +126,30 @@ def render_annual_report(
     else:
         story.append(Paragraph("No Bhukthi or Antara intervals of at least 15 days matched a natal house in this year.", BODY))
     story.append(PageBreak())
+    story.extend([
+        Paragraph("DBA cuspal interlinks by bhava", HEADING),
+        Paragraph(
+            "Bhukthi and Antara lords are linked to the bhavas in their natal cuspal interlink values "
+            "(sub-lord, sub-sub-lord and sub-sub-sub-lord houses). Their own occupied bhava is excluded. "
+            "Intervals shorter than 15 days are omitted.",
+            BODY,
+        ),
+    ])
+    dba_cuspal_table_rows = [
+        (str(house), format_time(start), format_time(end))
+        for house, periods in sorted(dba_cuspal_bhavas.items())
+        for start, end in periods
+    ]
+    if dba_cuspal_table_rows:
+        story.append(_date_table("Bhava", dba_cuspal_table_rows))
+    else:
+        story.append(Paragraph("No qualifying Bhukthi or Antara periods matched a natal cuspal interlink in this year.", BODY))
+    story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]
         for subheading, favorable, challenging in indicators:
+            if not opener and subheading:
+                opener.append(Paragraph(heading, HEADING))
             if subheading:
                 opener.append(Paragraph(subheading, SUBHEADING))
             rows = [
@@ -151,6 +174,17 @@ def render_annual_report(
                     "No Bhukthi or Antara periods match these bhava rules in the selected year.", BODY,
                 ),
             ])
+            dba_cuspal_rows_for_topic = [
+                (status, format_time(start), format_time(end))
+                for status, start, end in topic_periods(dba_cuspal_bhavas, favorable, challenging)
+            ]
+            story.extend([
+                Paragraph("DBA cuspal interlink outlook", SUBHEADING),
+                _date_table("Cuspal interlink", dba_cuspal_rows_for_topic)
+                if dba_cuspal_rows_for_topic else Paragraph(
+                    "No Bhukthi or Antara cuspal interlink periods match these bhava rules in the selected year.", BODY,
+                ),
+            ])
             opener = []
         story.append(Spacer(1, 20))
 
@@ -171,9 +205,11 @@ def render_annual_report(
     return buffer.getvalue()
 
 
-def _dba_date_table(rows: list[tuple[str, str, str, str, str]]) -> LongTable:
+def _dba_date_table(
+    rows: list[tuple[str, str, str, str, str]], link_label: str = "Linked Bhukthi / Antara",
+) -> LongTable:
     return LongTable(
-        [("Bhava", "Dasa", "Linked Bhukthi / Antara", "From (local time)", "Until (exclusive)"), *rows],
+        [("Bhava", "Dasa", link_label, "From (local time)", "Until (exclusive)"), *rows],
         colWidths=(TABLE_WIDTH * 0.09, TABLE_WIDTH * 0.13, TABLE_WIDTH * 0.23, TABLE_WIDTH * 0.275, TABLE_WIDTH * 0.275),
         repeatRows=1,
         hAlign="LEFT",
