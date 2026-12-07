@@ -94,14 +94,6 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         if not name:
             return {"lord": None, "bhavas": []}
         bhavas = sorted(int(house["house_id"]) for house in houses if house.get(field) == name)
-        if not bhavas:
-            # A missing cusp-level occurrence falls back to the location of
-            # the planet whose row is being summarized. This matches the
-            # combined-value logic used by prediction reports.
-            try:
-                bhavas = [int(row_location)]
-            except (TypeError, ValueError):
-                bhavas = []
         if options.location_include:
             try:
                 bhavas = sorted(set([int(row_location), *bhavas]))
@@ -136,11 +128,7 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         }
         location_value = " - ".join(location_columns.values())
         nakshatra_lord = item.get("nakshatra_lord")
-        nakshatra_planet = planets_by_name.get(nakshatra_lord)
-        try:
-            nl_bhavas = [int(location(nakshatra_planet))] if nakshatra_planet else []
-        except (TypeError, ValueError):
-            nl_bhavas = []
+        nl_bhavas = _star_bhavas(item, houses)
         cuspal_parts = [location_entry(planet["planet_name"], primary=True)]
         for lord_field, summary_field in (
             ("nakshatra_lord", "nl"),
