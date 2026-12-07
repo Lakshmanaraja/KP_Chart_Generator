@@ -11,7 +11,9 @@ import swisseph as swe
 
 from models.schemas import PlanetLordSummaryRequest
 from services.chart_service import compute_kp_json
-from services.dasa_service import calculate_antaras, calculate_bhuktis, compute_major_dasha
+from services.dasa_service import (
+    calculate_antaras, calculate_bhuktis, calculate_pratyantaras, compute_major_dasha,
+)
 from services.planet_lord_summary_service import _calculate as calculate_planet_summary
 from utils.constants import PLANETS
 from utils.date_utils import to_julian_day
@@ -196,7 +198,7 @@ def calculate_annual_transits(
     def local_time(jd: float) -> datetime:
         return local_start + timedelta(seconds=round((jd - start) * 86400))
 
-    # DBA dates are generated in local birth time. Clip each Bhukthi and Antara
+    # DBA dates are generated in local birth time. Clip each Bhukthi, Antara and Sukshama
     # to the selected local calendar year, then map its lord's natal location.
     dba_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
     dba_rows: list[tuple[int, str, str, str, float, float]] = []
@@ -209,28 +211,40 @@ def calculate_annual_transits(
         utc = value.replace(tzinfo=zone).astimezone(timezone.utc)
         return to_julian_day(utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second)
 
+    def add_dba_period(
+        level: str, planet: str, period_start: datetime, period_end: datetime, dasa_planet: str,
+    ) -> None:
+        clipped_start = max(period_start, year_start)
+        clipped_end = min(period_end, year_end)
+        if (clipped_end <= clipped_start
+                or clipped_end - clipped_start < timedelta(days=MIN_DBA_PERIOD_DAYS)):
+            return
+        jd_start, jd_end = local_julian(clipped_start), local_julian(clipped_end)
+        house = natal_locations.get(planet)
+        if house is not None:
+            dba_bhavas[house].append((jd_start, jd_end))
+            dba_rows.append((house, dasa_planet, level, planet, jd_start, jd_end))
+        for interlinked_bhava in natal_cuspal_interlinks.get(planet, []):
+            dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))
+
     try:
         for mahadasha in compute_major_dasha(birth_datetime, moon_longitude):
             for bhukti in calculate_bhuktis(mahadasha["planet"], mahadasha["start"], mahadasha["end"]):
-                candidates = [("Bhukthi", bhukti["planet"], bhukti["start"], bhukti["end"])]
-                candidates.extend(
-                    ("Antara", antara["planet"], antara["start"], antara["end"])
-                    for antara in calculate_antaras(bhukti["planet"], bhukti["start"], bhukti["end"])
-                )
-                for level, planet, period_start, period_end in candidates:
-                    house = natal_locations.get(planet)
-                    clipped_start = max(period_start, year_start)
-                    clipped_end = min(period_end, year_end)
-                    if (house is None or clipped_end <= clipped_start
-                            or clipped_end - clipped_start < timedelta(days=MIN_DBA_PERIOD_DAYS)):
-                        continue
-                    jd_start, jd_end = local_julian(clipped_start), local_julian(clipped_end)
-                    dba_bhavas[house].append((jd_start, jd_end))
-                    dba_rows.append((house, mahadasha["planet"], level, planet, jd_start, jd_end))
-                    for interlinked_bhava in natal_cuspal_interlinks.get(planet, []):
-                        dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))
+                if bhukti["start"] < year_end and bhukti["end"] > year_start:
+                    add_dba_period("Bhukthi", bhukti["planet"], bhukti["start"], bhukti["end"], mahadasha["planet"])
+                    for antara in calculate_antaras(bhukti["planet"], bhukti["start"], bhukti["end"]):
+                        if antara["start"] >= year_end or antara["end"] <= year_start:
+                            continue
+                        add_dba_period("Antara", antara["planet"], antara["start"], antara["end"], mahadasha["planet"])
+                        for sukshma in calculate_pratyantaras(
+                            antara["planet"], antara["start"], antara["end"],
+                        ):
+                            add_dba_period(
+                                "Sukshama", sukshma["planet"], sukshma["start"], sukshma["end"],
+                                mahadasha["planet"],
+                            )
     except (ValueError, TypeError, OverflowError, KeyError):
-        raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi and Antara periods") from None
+        raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi, Antara and Sukshama periods") from None
 
     minimum_duration = MIN_PERIOD_DAYS
     return saved.get("name") or "", {
