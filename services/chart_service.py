@@ -40,6 +40,8 @@ def compute_kp_json(date_str:str, time_str:str, lat:float, lon:float, tz_offset_
         except Exception:
             # fallback: leave default and rely on get_ayanamsa_ut
             pass
+    elif ayan_mode.upper() == 'RAMAN':
+        swe.set_sid_mode(swe.SIDM_RAMAN, 0, 0)
     else:
         try:
             swe.set_sid_mode(swe.SIDM_LAHIRI, 0, 0)

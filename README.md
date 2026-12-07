@@ -87,7 +87,7 @@ key in the Supabase Edge Function secret `PLANET_LORD_SUMMARY_API_KEY`; never em
 it in browser code.
 
 ## Prediction APIs
-All prediction routes require `X-API-Key` from `API_KEYS`. Generic period requests
+The prediction routes below require `X-API-Key` from `API_KEYS`. Generic period requests
 accept birth details plus optional `from_date` (defaults to today in the birth
 timezone), `duration_years` (defaults to 3), and `bhava_number`.
 
@@ -101,6 +101,24 @@ timezone), `duration_years` (defaults to 3), and `bhava_number`.
 The frontend calls the prediction report routes through the authenticated
 `prediction-report` Supabase Edge Function. Set its `PREDICTION_API_KEY` secret to
 the same value as one of the API's `API_KEYS`; do not put the key in browser code.
+
+### Annual Report API
+
+`POST /predict/api/annual-report` accepts `Authorization: Bearer <user-token>`
+and a JSON body with the selected saved birth chart's ID:
+
+```json
+{
+  "chart_id": "00000000-0000-4000-8000-000000000001",
+  "year": 2026
+}
+```
+
+Allowed years are 2026 and 2027. Omit `year` for 2027. The API validates the
+user's token and chart access in Supabase before loading the birth details.
+The response is a PDF attachment with the year on the cover. Page 2 starts the
+consolidated bhava transit table. The six outlook sections follow the table,
+with overlapping favorable and challenging periods labeled **Mixed**.
 
 ## Moon Movement Report API
 `POST /report/api/moon-movement` generates the Moon Movement Bhava Chart, legend,

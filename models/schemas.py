@@ -3,6 +3,12 @@ from datetime import date
 from typing import Any, List, Literal, Optional
 from uuid import UUID
 
+
+class AnnualReportRequest(BaseModel):
+    chart_id: UUID
+    year: Literal[2026, 2027] = 2027
+
+
 class BirthInput(BaseModel):
     year: int
     month: int

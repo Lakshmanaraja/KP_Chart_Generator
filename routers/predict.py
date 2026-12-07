@@ -5,7 +5,10 @@ import re
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import Response
 
-from models.schemas import PredictionPdfComposeRequest, PredictionPeriodsRequest, PredictionReportBatchRequest, PredictionReportRequest
+from models.schemas import AnnualReportRequest, PredictionPdfComposeRequest, PredictionPeriodsRequest, PredictionReportBatchRequest, PredictionReportRequest
+from pdf.annual_report import render_annual_report
+from services.annual_report_service import CHART_COLUMNS, calculate_annual_transits
+from services.client_gender_service import read_authorized_client
 from services.predict_service import (
     create_combined_prediction_pdf,
     compose_prediction_pdfs,
@@ -67,6 +70,26 @@ def _prediction_response(payload: PredictionReportRequest, kind: str, bhava_numb
         pdf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/api/annual-report",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+def annual_report(payload: AnnualReportRequest, authorization: str | None = Header(default=None)):
+    saved = read_authorized_client(
+        payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
+    )
+    name, bhavas, local_time = calculate_annual_transits(saved, payload.year)
+    return Response(
+        render_annual_report(payload.year, name, bhavas, local_time),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="annual-report-{payload.year}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
