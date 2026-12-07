@@ -37,8 +37,8 @@ def test_consolidation_preserves_gaps_and_labels_only_shared_time_mixed():
     ]
 
 
-def test_minimum_period_threshold_is_thirty_days():
-    assert MIN_PERIOD_DAYS == 30
+def test_minimum_period_threshold_is_fifteen_days():
+    assert MIN_PERIOD_DAYS == 15
 
 
 @pytest.fixture

@@ -22,7 +22,7 @@ CHART_COLUMNS = (
 )
 Interval = tuple[float, float]
 JULIAN_TOLERANCE = 1e-9
-MIN_PERIOD_DAYS = 30
+MIN_PERIOD_DAYS = 15
 MIN_DBA_PERIOD_DAYS = 15
 
 
