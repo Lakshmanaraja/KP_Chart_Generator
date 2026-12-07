@@ -128,7 +128,8 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         }
         location_value = " - ".join(location_columns.values())
         nakshatra_lord = item.get("nakshatra_lord")
-        nl_bhavas = _star_bhavas(item, houses)
+        # NL has no cuspal-link bhavas; do not derive them from location or signatures.
+        nl_bhavas = []
         cuspal_parts = [location_entry(planet["planet_name"], primary=True)]
         for lord_field, summary_field in (
             ("nakshatra_lord", "nl"),
