@@ -25,7 +25,8 @@ SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2
 SMALL_BOLD = ParagraphStyle("Annual mobile small bold", fontName="Helvetica-Bold", fontSize=7.2, leading=8.8, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
 TAG = ParagraphStyle("Annual mobile tag", fontName="Helvetica-Bold", fontSize=6.2, leading=8, textColor=BLUE)
-DATE = ParagraphStyle("Annual mobile date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
+DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
+DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#475569"))
 
 
 def _theme_pills(labels: object, width: float, *, pale: bool = False) -> Table:
@@ -38,7 +39,7 @@ def _theme_pills(labels: object, width: float, *, pale: bool = False) -> Table:
             continue
         pill = Table([[Paragraph(escape(clean), SMALL)]], colWidths=[max(30, width / 2 - 4)], style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), PALE_BLUE if pale else colors.white),
-            ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#DBEAFE")),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#BFDBFE") if pale else colors.HexColor("#CBD5E1")),
             ("LEFTPADDING", (0, 0), (-1, -1), 4),
             ("RIGHTPADDING", (0, 0), (-1, -1), 4),
             ("TOPPADDING", (0, 0), (-1, -1), 2),
@@ -93,19 +94,26 @@ def _month_card(item: dict[str, object]) -> Table:
             labels = window.get("labels")
             if not isinstance(labels, list):
                 labels = [window.get("label", "")]
-            content.append(Table([[
-                Paragraph(escape(str(window.get("dateLabel", ""))), DATE),
+            window_type = str(window.get("type", ""))
+            date_style = DATE_UNTIL if window_type == "until" else DATE_FROM
+            window_border = colors.HexColor("#CBD5E1") if window_type == "until" else colors.HexColor("#BFDBFE")
+            row = Table([[
+                Paragraph(escape(str(window.get("dateLabel", ""))), date_style),
                 _theme_pills(labels, inner_width - 69),
             ]], colWidths=[69, inner_width - 69], hAlign="LEFT", style=TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                ("BOX", (0, 0), (-1, -1), 0.5, window_border),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-            ])))
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]))
+            content.extend([row, Spacer(1, 3)])
     if not all_month_labels and not windows:
         content.append(Paragraph("No favorable windows", SMALL))
     return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
+        ("NOSPLIT", (0, 0), (-1, -1)),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
         ("BOX", (0, 0), (-1, -1), 0.6, RULE),
         ("LINEBEFORE", (0, 0), (0, -1), 2, BLUE),
