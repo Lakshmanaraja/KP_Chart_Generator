@@ -1,4 +1,5 @@
 """Prediction period APIs and downloadable prediction reports."""
+import base64
 import os
 import re
 
@@ -7,6 +8,7 @@ from fastapi.responses import Response
 
 from models.schemas import AnnualReportRequest, PredictionPdfComposeRequest, PredictionPeriodsRequest, PredictionReportBatchRequest, PredictionReportRequest
 from pdf.annual_report import render_annual_report
+from pdf.annual_report_mobile import render_annual_report_mobile
 from services.annual_report_service import (
     CHART_COLUMNS,
     build_favorable_calendar,
@@ -90,14 +92,31 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     name, bhavas, transit_rows, dba_bhavas, dba_rows, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
     calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     monthly_calendar = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
-    return Response(
-        render_annual_report(
+    if payload.version == "mobile":
+        if not payload.cover_pdf_base64:
+            raise HTTPException(422, "A shared mobile report cover is required for mobile annual reports")
+        if len(payload.cover_pdf_base64) > 1_000_000:
+            raise HTTPException(413, "The mobile report cover is too large")
+        body = render_annual_report_mobile(
             payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
             dba_cuspal_bhavas, local_time, monthly_calendar,
-        ),
+        )
+        pdf = compose_prediction_pdfs(
+            payload.cover_pdf_base64,
+            [{"pdf_base64": base64.b64encode(body).decode("ascii")}],
+        )
+        filename = f"annual-prediction-report-{payload.year}-mobile.pdf"
+    else:
+        pdf = render_annual_report(
+            payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
+            dba_cuspal_bhavas, local_time, monthly_calendar,
+        )
+        filename = f"annual-report-{payload.year}.pdf"
+    return Response(
+        pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="annual-report-{payload.year}.pdf"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "private, no-store",
         },
     )
