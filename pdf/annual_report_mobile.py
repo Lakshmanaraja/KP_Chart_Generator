@@ -5,7 +5,7 @@ from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from services.annual_report_service import ANNUAL_TOPICS, Interval, favorable_only_periods
 
@@ -22,46 +22,78 @@ TITLE = ParagraphStyle("Annual mobile title", fontName="Helvetica-Bold", fontSiz
 SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=7.5, leading=9, textColor=MUTED, spaceAfter=7)
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
-SMALL_BOLD = ParagraphStyle("Annual mobile small bold", fontName="Helvetica-Bold", fontSize=7.2, leading=8.8, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
-TAG = ParagraphStyle("Annual mobile tag", fontName="Helvetica-Bold", fontSize=6.2, leading=8, textColor=BLUE)
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#475569"))
+THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
 
 
-def _theme_pills(labels: object, width: float, *, pale: bool = False) -> Table:
-    if not isinstance(labels, list):
-        labels = [labels] if labels else []
-    cells = []
-    for label in labels:
-        clean = str(label).strip()
-        if not clean:
-            continue
-        pill = Table([[Paragraph(escape(clean), SMALL)]], colWidths=[max(30, width / 2 - 4)], style=TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), PALE_BLUE if pale else colors.white),
-            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#BFDBFE") if pale else colors.HexColor("#CBD5E1")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        cells.append(pill)
-    if not cells:
-        return Table([[Paragraph("No favorable windows", SMALL)]], colWidths=[width])
-    # Two equal columns create compact, naturally wrapping pill rows without separators.
+def _calendar_theme_rows(item: dict[str, object], width: float) -> list[Table]:
+    themes: dict[str, dict[str, object]] = {}
+
+    def add_theme(label: object, timing: str, kind: str) -> None:
+        text = " ".join(str(label).split())
+        if not text:
+            return
+        key = text.casefold()
+        entry = themes.setdefault(key, {"label": text, "dates": [], "seen": set()})
+        seen = entry["seen"]
+        date_key = (timing, kind)
+        if date_key not in seen:
+            entry["dates"].append((timing, kind))
+            seen.add(date_key)
+
+    all_month_labels = item.get("allMonthLabels")
+    if not isinstance(all_month_labels, list):
+        all_month_labels = [item.get("allMonth")] if item.get("allMonth") else []
+    for label in all_month_labels:
+        add_theme(label, "All month", "all")
+
+    for window in item.get("partialWindows") or []:
+        labels = window.get("labels")
+        if not isinstance(labels, list):
+            labels = [window.get("label", "")]
+        timing = str(window.get("dateLabel", "")).strip()
+        kind = str(window.get("type", ""))
+        for label in labels:
+            add_theme(label, timing, kind)
+
     rows = []
-    for index in range(0, len(cells), 2):
-        row = cells[index:index + 2]
-        if len(row) == 1:
-            row.append("")
-        rows.append(row)
-    return Table(rows, colWidths=[width / 2, width / 2], hAlign="LEFT", style=TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-        ("TOPPADDING", (0, 0), (-1, -1), 1),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-    ]))
+    for entry in themes.values():
+        date_cells = []
+        for timing, kind in entry["dates"]:
+            style = DATE_UNTIL if kind == "until" else DATE_FROM
+            badge = Table([[Paragraph(escape(timing), style)]], style=TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EFF6FF") if kind != "until" else colors.HexColor("#F1F5F9")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+            ]))
+            date_cells.append(badge)
+        date_rows = []
+        for offset in range(0, len(date_cells), 2):
+            pair = date_cells[offset:offset + 2]
+            if len(pair) == 1:
+                pair.append("")
+            date_rows.append(pair)
+        date_grid = Table(date_rows or [[""]], colWidths=[(width - 86) / 2] * 2, hAlign="RIGHT", style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 1),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+        ]))
+        rows.append(Table([[Paragraph(escape(str(entry["label"])), THEME), date_grid]], colWidths=[86, width - 86], hAlign="LEFT", style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ])))
+    return rows
 
 
 def _month_card(item: dict[str, object]) -> Table:
@@ -69,48 +101,10 @@ def _month_card(item: dict[str, object]) -> Table:
     card_width = WIDTH
     inner_width = card_width - 18
     content = [Paragraph(escape(month_name), MONTH)]
-    all_month_labels = item.get("allMonthLabels")
-    if not isinstance(all_month_labels, list):
-        all_month_labels = [item.get("allMonth")] if item.get("allMonth") else []
-    if all_month_labels:
-        content.append(Table([[Paragraph("ALL MONTH", TAG), _theme_pills(all_month_labels, inner_width - 58, pale=True)]], colWidths=[58, inner_width - 58], style=TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ])))
-    windows = item.get("partialWindows") or []
-    if windows:
-        content.append(Spacer(1, 5))
-        content.append(Table([[""]], colWidths=[inner_width], rowHeights=[0.6], style=TableStyle([
-            ("LINEBELOW", (0, 0), (-1, -1), 0.5, RULE),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ])))
-        for window in windows:
-            labels = window.get("labels")
-            if not isinstance(labels, list):
-                labels = [window.get("label", "")]
-            window_type = str(window.get("type", ""))
-            date_style = DATE_UNTIL if window_type == "until" else DATE_FROM
-            window_border = colors.HexColor("#CBD5E1") if window_type == "until" else colors.HexColor("#BFDBFE")
-            row = Table([[
-                Paragraph(escape(str(window.get("dateLabel", ""))), date_style),
-                _theme_pills(labels, inner_width - 69),
-            ]], colWidths=[69, inner_width - 69], hAlign="LEFT", style=TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-                ("BOX", (0, 0), (-1, -1), 0.5, window_border),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ]))
-            content.extend([row, Spacer(1, 3)])
-    if not all_month_labels and not windows:
+    theme_rows = _calendar_theme_rows(item, inner_width)
+    if theme_rows:
+        content.extend(theme_rows)
+    else:
         content.append(Paragraph("No favorable windows", SMALL))
     return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
         ("NOSPLIT", (0, 0), (-1, -1)),
