@@ -6,10 +6,12 @@ from datetime import date, datetime, time, timedelta, timezone
 from difflib import SequenceMatcher
 from itertools import groupby
 import math
+import os
 import re
 import unicodedata
 
 from fastapi import HTTPException
+import requests
 import swisseph as swe
 
 from models.schemas import PlanetLordSummaryRequest
@@ -53,15 +55,19 @@ ANNUAL_TOPICS = (
         ("", (5, 9), (6, 8)),
     )),
 )
-FAVORABLE_CALENDAR_LABELS = {
-    "Spouse outlook": "Warm partnership",
-    "Job outlook": "Career momentum",
-    "Business outlook": "Business growth",
-    "Local travel outlook": "Smooth short travel",
-    "Long distance travel outlook": "Long travel",
-    "Property outlook": "Home progress",
-    "Children outlook": "Family harmony",
-    "Health outlook": "Wellbeing",
+DEFAULT_CALENDAR_BHAVA_LABELS = {
+    1: "Personal growth",
+    2: "Financial steadiness",
+    3: "Smooth short travel",
+    4: "Home progress",
+    5: "Supportive wellbeing",
+    6: "Career momentum",
+    7: "Warm partnership",
+    8: "Resilience",
+    9: "Long travel",
+    10: "Business growth",
+    11: "Social gains",
+    12: "Quiet reflection",
 }
 MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June",
@@ -230,6 +236,41 @@ def _calendar_labels(labels: Iterable[str]) -> list[str]:
     return unique
 
 
+def read_calendar_bhava_labels(authorization: str | None) -> dict[int, str]:
+    """Load admin-configured calendar labels through the signed-in user's RLS scope."""
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "Sign in to use annual calendar wording")
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+    if not base.startswith("https://") or not key:
+        return dict(DEFAULT_CALENDAR_BHAVA_LABELS)
+    try:
+        response = requests.get(
+            f"{base}/rest/v1/annual_calendar_bhava_labels",
+            headers={"apikey": key, "Authorization": f"Bearer {token.strip()}"},
+            params={"select": "bhava,label"}, timeout=10,
+        )
+        if response.status_code == 404:
+            return dict(DEFAULT_CALENDAR_BHAVA_LABELS)
+        response.raise_for_status()
+        rows = response.json()
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected annual calendar labels response")
+        labels = dict(DEFAULT_CALENDAR_BHAVA_LABELS)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            bhava, label = row.get("bhava"), row.get("label")
+            if isinstance(bhava, int) and 1 <= bhava <= 12 and isinstance(label, str):
+                clean = label.strip()
+                if 1 <= len(clean.split()) <= 5 and not re.search(r"\b\d+\b", clean):
+                    labels[bhava] = clean
+        return labels
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        raise HTTPException(503, "Annual calendar wording could not be loaded") from None
+
+
 def _join_calendar_labels(labels: Iterable[str]) -> str:
     labels = _calendar_labels(labels)
     if len(labels) < 2:
@@ -261,32 +302,42 @@ def build_favorable_calendar(
     year: int,
     transit_rows: list[tuple[int, str, float, float]],
     local_time: Callable[[float], datetime],
+    bhava_labels: dict[int, str] | None = None,
 ) -> list[dict[str, object]]:
     """Build the shared API/PDF calendar payload from favorable transit periods."""
+    labels = dict(DEFAULT_CALENDAR_BHAVA_LABELS)
+    if bhava_labels:
+        labels.update({
+            house: label.strip()
+            for house, label in bhava_labels.items()
+            if isinstance(house, int) and house in range(1, 13)
+            and isinstance(label, str) and 1 <= len(label.split()) <= 5
+            and not re.search(r"\b\d+\b", label)
+        })
     draft = {month: {"all_month": [], "partial": {}} for month in range(1, 13)}
-    for _, table_label, _, indicators in ANNUAL_TOPICS:
-        for subheading, favorable, _ in indicators:
-            section_label = f"{subheading} outlook" if subheading else table_label
-            label = FAVORABLE_CALENDAR_LABELS[section_label]
-            periods = merge_periods(
-                (start, end) for house, _, start, end in transit_rows if house in favorable
-            )
-            for period_start, period_end in periods:
-                local_start = local_time(period_start).replace(tzinfo=None)
-                local_end = local_time(period_end).replace(tzinfo=None)
-                for month in range(1, 13):
-                    month_start = datetime(year, month, 1)
-                    month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-                    if local_start >= month_end or local_end <= month_start:
-                        continue
-                    start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
-                    date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
-                    if date_label is None:
-                        draft[month]["all_month"].append(label)
-                    else:
-                        window_type, formatted_date = date_label
-                        key = (window_type, formatted_date)
-                        draft[month]["partial"].setdefault(key, []).append(label)
+    for _, _, _, indicators in ANNUAL_TOPICS:
+        for _, favorable, _ in indicators:
+            for house in favorable:
+                label = labels.get(house, DEFAULT_CALENDAR_BHAVA_LABELS[house])
+                periods = merge_periods(
+                    (start, end) for row_house, _, start, end in transit_rows if row_house == house
+                )
+                for period_start, period_end in periods:
+                    local_start = local_time(period_start).replace(tzinfo=None)
+                    local_end = local_time(period_end).replace(tzinfo=None)
+                    for month in range(1, 13):
+                        month_start = datetime(year, month, 1)
+                        month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+                        if local_start >= month_end or local_end <= month_start:
+                            continue
+                        start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
+                        date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
+                        if date_label is None:
+                            draft[month]["all_month"].append(label)
+                        else:
+                            window_type, formatted_date = date_label
+                            key = (window_type, formatted_date)
+                            draft[month]["partial"].setdefault(key, []).append(label)
 
     calendar = []
     for month, month_name in enumerate(MONTH_NAMES, start=1):
@@ -311,10 +362,14 @@ def build_favorable_calendar(
             ]
             joined = _join_calendar_labels(labels)
             if joined:
-                partial_windows.append({"type": window_type, "dateLabel": date_label, "label": joined})
+                partial_windows.append({
+                    "type": window_type, "dateLabel": date_label,
+                    "label": joined, "labels": labels,
+                })
         calendar.append({
             "month": month_name,
             "allMonth": _join_calendar_labels(all_labels) or None,
+            "allMonthLabels": all_labels,
             "partialWindows": partial_windows,
         })
     return calendar
