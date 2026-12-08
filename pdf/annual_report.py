@@ -134,13 +134,13 @@ def _partial_span(window: dict[str, object], month_number: int, year: int) -> tu
     return day, day
 
 
-def _month_card(month: int, item: dict[str, object], width: float, year: int) -> Table:
+def _month_card(month: int, item: dict[str, object], width: float, year: int, period_kind: str) -> Table:
     month_name = str(item["month"])
     days = monthrange(year, month)[1]
     inner_width = width - 24
     content = [
         Paragraph(f'<a name="month-{month}"/>{escape(month_name)}', CALENDAR_HEADING),
-        Paragraph(f"{days} days · favorable windows", CALENDAR_CARD_NOTE),
+        Paragraph(f"{days} days · {period_kind.lower()} windows", CALENDAR_CARD_NOTE),
         Spacer(1, 8),
     ]
     all_month = item.get("allMonth")
@@ -178,7 +178,7 @@ def _month_card(month: int, item: dict[str, object], width: float, year: int) ->
                 MonthSpanBar(inner_width, days, start_day, end_day),
             ])
     if not all_labels and not partial_windows:
-        content.append(Paragraph("No favorable windows", CALENDAR_CARD_NOTE))
+        content.append(Paragraph(f"No {period_kind.lower()} windows", CALENDAR_CARD_NOTE))
     return Table([[content]], colWidths=[width], style=TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
         ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
@@ -191,12 +191,12 @@ def _month_card(month: int, item: dict[str, object], width: float, year: int) ->
     ]))
 
 
-def _month_grid(months: list[dict[str, object]], first_month: int, year: int) -> Table:
+def _month_grid(months: list[dict[str, object]], first_month: int, year: int, period_kind: str) -> Table:
     width = TABLE_WIDTH / 2
     rows = []
     for offset in (0, 2):
         row = [
-            _month_card(first_month + offset + index, item, width - 10, year)
+            _month_card(first_month + offset + index, item, width - 10, year, period_kind)
             for index, item in enumerate(months[offset:offset + 2])
         ]
         rows.append(row)
@@ -239,6 +239,7 @@ def render_annual_report(
     dba_cuspal_bhavas: dict[int, list[Interval]],
     local_time: Callable[[float], datetime],
     monthly_calendar: list[dict[str, object]],
+    not_favorable_calendar: list[dict[str, object]],
 ) -> bytes:
     title = f"Annual Report {year}"
     buffer = BytesIO()
@@ -306,22 +307,29 @@ def render_annual_report(
     else:
         story.append(Paragraph("No qualifying Bhukthi, Antara or Sukshama periods matched a natal cuspal interlink in this year.", BODY))
 
-    for offset in (0, 4, 8):
-        month_slice = monthly_calendar[offset:offset + 4]
-        if len(month_slice) != 4:
-            continue
-        first_name, last_name = str(month_slice[0]["month"]), str(month_slice[-1]["month"])
-        first_month = offset + 1
-        story.extend([
-            PageBreak(),
-            Paragraph("Favorable periods calendar", HEADING),
-            Paragraph(f"{escape(first_name)}–{escape(last_name)}", CALENDAR_RANGE),
-            Paragraph(
-                "Blue spans mark active days within the month. The date badge shows the local calendar range.",
-                CALENDAR_PAGE_NOTE,
-            ),
-            _month_grid(month_slice, first_month, year),
-        ])
+    for period_kind, calendar in (
+        ("Favorable", monthly_calendar),
+        ("Not favorable", not_favorable_calendar),
+    ):
+        for offset in (0, 4, 8):
+            month_slice = calendar[offset:offset + 4]
+            if len(month_slice) != 4:
+                continue
+            first_name, last_name = str(month_slice[0]["month"]), str(month_slice[-1]["month"])
+            first_month = offset + 1
+            story.extend([
+                PageBreak(),
+                Paragraph(f"{period_kind} periods calendar", HEADING),
+                Paragraph(f"{escape(first_name)}–{escape(last_name)}", CALENDAR_RANGE),
+                Paragraph(
+                    (
+                        "Each bhava uses its previous bhava as the not-favorable period; bhava 1 wraps to bhava 12. "
+                        if period_kind == "Not favorable" else ""
+                    ) + "Blue spans mark active days within the month. The date badge shows the local calendar range.",
+                    CALENDAR_PAGE_NOTE,
+                ),
+                _month_grid(month_slice, first_month, year, period_kind),
+            ])
     story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]

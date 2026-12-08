@@ -424,6 +424,22 @@ def build_favorable_calendar(
     return calendar
 
 
+def build_not_favorable_calendar(
+    year: int,
+    transit_rows: list[tuple[int, str, float, float]],
+    local_time: Callable[[float], datetime],
+    bhava_labels: dict[int, str] | None = None,
+) -> list[dict[str, object]]:
+    """Build the separate calendar where each bhava's previous bhava is adverse."""
+    # A transit through house N is unfavorable for house N+1; for house 1,
+    # the previous house wraps around to 12.
+    shifted_rows = [
+        ((house % 12) + 1, planet, start, end)
+        for house, planet, start, end in transit_rows
+    ]
+    return build_favorable_calendar(year, shifted_rows, local_time, bhava_labels)
+
+
 def calculate_annual_transits(
     saved: dict, year: int
 ) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
