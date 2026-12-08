@@ -20,15 +20,14 @@ PALE_BLUE = colors.HexColor("#EFF6FF")
 RULE = colors.HexColor("#CBD5E1")
 
 TITLE = ParagraphStyle("Annual mobile title", fontName="Helvetica-Bold", fontSize=14, leading=17, textColor=INK, spaceAfter=3)
-SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=7.5, leading=9, textColor=MUTED, spaceAfter=7)
+SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=9, leading=12, textColor=MUTED, spaceAfter=8)
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
-DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
-TRANSIT_ENTRY = ParagraphStyle("Annual mobile transit entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
-MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
-DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
-DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
-THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
+DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=11.25, leading=16.9, textColor=INK)
+TRANSIT_ENTRY = ParagraphStyle("Annual mobile transit entry", fontName="Helvetica", fontSize=11.25, leading=16.9, textColor=INK)
+MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=20, leading=24, textColor=INK, spaceAfter=12)
+THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=14.5, leading=17.5, textColor=INK)
+CALENDAR_META = ParagraphStyle("Annual mobile calendar meta", fontName="Helvetica", fontSize=9, leading=12, textColor=INK)
 STATUS_STYLES = {
     "favorable": (colors.HexColor("#1D4ED8"), colors.HexColor("#EFF6FF"), colors.HexColor("#BFDBFE"), "Favorable"),
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
@@ -46,25 +45,25 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         color, tint, border, status_label = STATUS_STYLES[status]
         topic_style = ParagraphStyle(f"Annual topic {status}", parent=THEME, textColor=INK)
         status_style = ParagraphStyle(
-            f"Annual status {status}", fontName="Helvetica-Bold", fontSize=5.5,
-            leading=6.5, textColor=color, alignment=1,
+            f"Annual status {status}", fontName="Helvetica-Bold", fontSize=10,
+            leading=12, textColor=color, alignment=1,
         )
         status_badge = Table([[Paragraph(escape(status_label), status_style)]], style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), tint),
             ("BOX", (0, 0), (-1, -1), 0.4, border),
-            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-            ("TOPPADDING", (0, 0), (-1, -1), 1),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]))
-        status_width = stringWidth(status_label, "Helvetica-Bold", 5.5) + 8
-        label_width = min(stringWidth(label, "Helvetica-Bold", 8.2) + 3, max(12, width - status_width - 4))
+        status_width = stringWidth(status_label, "Helvetica-Bold", 10) + 14
+        label_width = min(stringWidth(label, "Helvetica-Bold", 14.5) + 4, max(18, width - status_width - 6))
         header = Table([[Paragraph(escape(label), topic_style), status_badge]], colWidths=[label_width, status_width], hAlign="LEFT", style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
             ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         table_rows = [[header]]
         keep_group_headers = []
@@ -81,8 +80,8 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             if not entries:
                 continue
             caption_style = ParagraphStyle(
-                f"Annual source caption {caption}", fontName="Helvetica-Bold", fontSize=6.2,
-                leading=7.5, textColor=BLUE, spaceBefore=2,
+                f"Annual source caption {caption}", fontName="Helvetica-Bold", fontSize=11.25,
+                leading=14, textColor=BLUE, spaceBefore=11,
             )
             group_header_row = len(table_rows)
             table_rows.append([Paragraph(escape(caption), caption_style)])
@@ -109,7 +108,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                     if chain_parts:
                         secondary_line = f'<font color="#475569">{" · ".join(chain_parts)}</font>'
                 detail_lines = [
-                    f'<font color="{date_color}"><b>{date_label}</b></font>'
+                    f'<font name="Courier-Bold" color="{date_color}">{date_label}</font>'
                     f'<font color="#475569"> · {marker}</font>'
                 ]
                 if secondary_line:
@@ -123,24 +122,25 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#E2E8F0")),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 1.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
             *keep_group_headers,
         ])))
+        rows[-1].spaceAfter = 18
     return rows
 
 def _calendar_legend() -> Table:
     swatches = []
     for status in ("favorable", "unfavorable", "mixed"):
         color, tint, border, label = STATUS_STYLES[status]
-        style = ParagraphStyle(f"Annual legend {status}", fontName="Helvetica-Bold", fontSize=6.5, leading=8, textColor=color, alignment=1)
+        style = ParagraphStyle(f"Annual legend {status}", fontName="Helvetica-Bold", fontSize=8.5, leading=10, textColor=color, alignment=1)
         swatches.append(Table([[Paragraph(escape(label), style)]], style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), tint),
             ("BOX", (0, 0), (-1, -1), 0.4, border),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ])))
     status_row = Table([swatches], colWidths=[WIDTH / 3] * 3, style=TableStyle([
         ("ALIGN", (0, 0), (-1, -1), "LEFT"),
@@ -149,44 +149,12 @@ def _calendar_legend() -> Table:
         ("TOPPADDING", (0, 0), (-1, -1), 1),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
     ]))
-    dates = Paragraph('<font color="#1D4ED8"><b>From</b></font> = starts · <font color="#0F172A"><b>Until</b></font> = ends · Mixed dates show Fav / Unfav', SMALL)
+    dates = Paragraph('<font color="#1D4ED8"><b>From</b></font> = starts · <font color="#0F172A"><b>Until</b></font> = ends · Mixed dates show Fav / Unfav', CALENDAR_META)
     return Table([[status_row], [dates]], colWidths=[WIDTH], style=TableStyle([
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
-
-
-def _month_card(month: dict[str, object]) -> Table:
-    month_name = str(month.get("month", ""))
-    card_width = WIDTH
-    inner_width = card_width - 18
-    content = [Paragraph(escape(month_name), MONTH)]
-    topic_rows = _calendar_topic_rows(month, inner_width)
-    content.extend(topic_rows or [Paragraph("No labeled periods this month", SMALL)])
-    return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
-        ("NOSPLIT", (0, 0), (-1, -1)),
-        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-        ("BOX", (0, 0), (-1, -1), 0.6, RULE),
-        ("LINEBEFORE", (0, 0), (0, -1), 2, BLUE),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
-
-
-def _calendar_table(year: int, calendar_by_month: list[dict[str, object]]) -> LongTable:
-    del year  # Month length is intentionally omitted in the mobile card layout.
-    rows = [[_month_card(month)] for month in calendar_by_month]
-    return LongTable(rows, colWidths=[WIDTH], repeatRows=0, hAlign="LEFT", style=TableStyle([
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]))
 
 
@@ -231,7 +199,7 @@ def render_annual_report_mobile(
         if index:
             story.append(PageBreak())
         month_name = str(month.get("month", ""))
-        story.append(Paragraph(f"{escape(month_name)} {year}", TITLE))
+        story.append(Paragraph(f"{escape(month_name)} {year}", MONTH))
         if index == 0:
             story.extend([
                 Paragraph(f"{escape(name)} · Annual Prediction Calendar · Local dates", SUBTITLE),
