@@ -7,6 +7,7 @@ from uuid import UUID
 class AnnualReportRequest(BaseModel):
     chart_id: UUID
     year: Literal[2026, 2027] = 2027
+    calendar_labels: dict[int, str] | None = None
 
 
 class BirthInput(BaseModel):

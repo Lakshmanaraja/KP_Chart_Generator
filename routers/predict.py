@@ -88,7 +88,7 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
     name, bhavas, transit_rows, dba_bhavas, dba_rows, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
-    calendar_labels = read_calendar_bhava_labels(authorization)
+    calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     monthly_calendar = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     return Response(
         render_annual_report(
@@ -110,7 +110,7 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
     _, _, transit_rows, _, _, _, local_time = calculate_annual_transits(saved, payload.year)
-    calendar_labels = read_calendar_bhava_labels(authorization)
+    calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     months = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     return {
         "year": payload.year,
