@@ -27,7 +27,6 @@ MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSiz
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
 THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
-SOURCE_EMPTY = ParagraphStyle("Annual mobile empty calendar source", fontName="Helvetica", fontSize=5.5, leading=6.5, textColor=MUTED)
 STATUS_STYLES = {
     "favorable": (colors.HexColor("#1D4ED8"), colors.HexColor("#EFF6FF"), colors.HexColor("#BFDBFE"), "Favorable"),
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
@@ -133,10 +132,12 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 if mixed:
                     display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
                 timings.append({"text": display, "type": kind})
+            if not timings:
+                continue
             caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
             source = Table([[
                 Paragraph(escape(caption), caption_style),
-                TimingPills(timings, max(1, width - 60)) if timings else Paragraph("—", SOURCE_EMPTY),
+                TimingPills(timings, max(1, width - 60)),
             ]], colWidths=[60, width - 60], style=TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -145,6 +146,8 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
             ]))
             block_rows.append(source)
+        if not block_rows:
+            continue
         rows.append(Table([[header], *[[block] for block in block_rows]], colWidths=[width], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LINEBELOW", (0, -1), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
