@@ -41,12 +41,12 @@ class TimingPills(Flowable):
         super().__init__()
         self.timings = timings
         self.width = width
-        self.font_size = 6.5
-        self.line_height = 11
-        self.gap_x = 4
-        self.gap_y = 2
-        self.padding_x = 4
-        self.padding_y = 1.5
+        self.font_size = 6
+        self.line_height = 8.5
+        self.gap_x = 3
+        self.gap_y = 1
+        self.padding_x = 3
+        self.padding_y = 0.7
         self.rows: list[list[tuple[float, float, float, str, object, object, object]]] = []
 
     def wrap(self, avail_width, avail_height):
@@ -98,7 +98,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             continue
         color, tint, border, status_label = STATUS_STYLES[status]
         topic_style = ParagraphStyle(f"Annual topic {status}", parent=THEME, textColor=INK)
-        status_style = ParagraphStyle(f"Annual status {status}", fontName="Helvetica-Bold", fontSize=6, leading=8, textColor=color, alignment=1)
+        status_style = ParagraphStyle(f"Annual status {status}", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=color, alignment=1)
         status_badge = Table([[Paragraph(escape(status_label), status_style)]], style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), tint),
             ("BOX", (0, 0), (-1, -1), 0.4, border),
@@ -107,7 +107,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("TOPPADDING", (0, 0), (-1, -1), 1),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
         ]))
-        status_width = stringWidth(status_label, "Helvetica-Bold", 6) + 10
+        status_width = stringWidth(status_label, "Helvetica-Bold", 5.5) + 8
         label_width = min(stringWidth(label, "Helvetica-Bold", 8.2) + 3, max(12, width - status_width - 4))
         header = Table([[Paragraph(escape(label), topic_style), status_badge]], colWidths=[label_width, status_width], hAlign="LEFT", style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -116,24 +116,41 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("TOPPADDING", (0, 0), (-1, -1), 0),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
         ]))
-        timings = []
         mixed = status == "mixed"
-        for timing in topic.get("dates", []):
-            date_label = str(timing.get("dateLabel", "")).strip()
-            polarity = str(timing.get("polarity", ""))
-            kind = str(timing.get("type", ""))
-            display = date_label
-            if mixed:
-                display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
-            timings.append({"text": display, "type": kind})
-        date_pills = TimingPills(timings, width) if timings else Paragraph("", SMALL)
-        rows.append(Table([[header], [date_pills]], colWidths=[width], style=TableStyle([
+        block_rows = []
+        for caption, key in (
+            ("Transit", "transit"),
+            ("DBA Location", "dbaLocation"),
+            ("DBA Cuspal Link", "dbaCuspalLink"),
+        ):
+            timings = []
+            for timing in topic.get(key, topic.get("dates", []) if key == "transit" else []):
+                date_label = str(timing.get("dateLabel", "")).strip()
+                polarity = str(timing.get("polarity", ""))
+                kind = str(timing.get("type", ""))
+                display = date_label
+                if mixed:
+                    display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
+                timings.append({"text": display, "type": kind})
+            caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
+            source = Table([[
+                Paragraph(escape(caption), caption_style),
+                TimingPills(timings, max(1, width - 60)) if timings else Paragraph("—", SMALL),
+            ]], colWidths=[60, width - 60], style=TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]))
+            block_rows.append(source)
+        rows.append(Table([[header], *[[block] for block in block_rows]], colWidths=[width], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
+            ("LINEBELOW", (0, -1), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ])))
     return rows
 

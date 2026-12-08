@@ -11,6 +11,7 @@ from pdf.annual_report import render_annual_report
 from pdf.annual_report_mobile import render_annual_report_mobile
 from services.annual_report_service import (
     CHART_COLUMNS,
+    add_dba_calendar_periods,
     build_favorable_calendar,
     build_not_favorable_calendar,
     calculate_annual_transits,
@@ -95,7 +96,8 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     monthly_calendar = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     not_favorable_calendar = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
-    calendar_by_month = combine_monthly_calendars(monthly_calendar, not_favorable_calendar)
+    calendar_by_month = combine_monthly_calendars(monthly_calendar, not_favorable_calendar, calendar_labels)
+    add_dba_calendar_periods(calendar_by_month, payload.year, dba_bhavas, dba_cuspal_bhavas, local_time)
     if payload.version == "mobile":
         if not payload.cover_pdf_base64:
             raise HTTPException(422, "A shared mobile report cover is required for mobile annual reports")
@@ -132,11 +134,12 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
     saved = read_authorized_client(
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
-    _, _, transit_rows, _, _, _, local_time = calculate_annual_transits(saved, payload.year)
+    _, _, transit_rows, dba_bhavas, _, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
     calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     months = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     not_favorable_months = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
-    calendar_by_month = combine_monthly_calendars(months, not_favorable_months)
+    calendar_by_month = combine_monthly_calendars(months, not_favorable_months, calendar_labels)
+    add_dba_calendar_periods(calendar_by_month, payload.year, dba_bhavas, dba_cuspal_bhavas, local_time)
     return {
         "year": payload.year,
         "months": months,

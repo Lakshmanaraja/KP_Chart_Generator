@@ -443,6 +443,7 @@ def build_not_favorable_calendar(
 def combine_monthly_calendars(
     favorable_months: list[dict[str, object]],
     not_favorable_months: list[dict[str, object]],
+    bhava_labels: dict[int, str] | None = None,
 ) -> list[dict[str, object]]:
     """Merge favorable and not-favorable windows into one topic list per month."""
     combined = []
@@ -483,10 +484,17 @@ def combine_monthly_calendars(
                 for label in labels:
                     add(label, str(window.get("dateLabel", "")), str(window.get("type", "range")), polarity)
 
+        normalized_to_bhava: dict[str, int] = {}
+        labels_by_bhava = dict(DEFAULT_CALENDAR_BHAVA_LABELS)
+        if bhava_labels:
+            labels_by_bhava.update(bhava_labels)
+        for house, label in labels_by_bhava.items():
+            normalized_to_bhava.setdefault(normalized_label(label), house)
         month_topics = []
         for topic in topics.values():
             polarities = topic["polarities"]
             topic["status"] = "mixed" if len(polarities) > 1 else next(iter(polarities))
+            topic["bhava"] = normalized_to_bhava.get(normalized_label(str(topic["label"])), 99)
             topic["dates"].sort(key=lambda item: (
                 0 if item["type"] == "all" else int(re.search(r"\d+", item["dateLabel"]).group()) if re.search(r"\d+", item["dateLabel"]) else 0,
                 {"until": 0, "range": 1, "from": 2, "all": -1}.get(item["type"], 3),
@@ -495,9 +503,84 @@ def combine_monthly_calendars(
             topic.pop("polarities", None)
             topic.pop("seen", None)
             month_topics.append(topic)
-        month_topics.sort(key=lambda topic: normalized_label(str(topic["label"])))
+        month_topics.sort(key=lambda topic: (int(topic["bhava"]), normalized_label(str(topic["label"]))))
         combined.append({"month": favorable_month.get("month"), "topics": month_topics})
     return combined
+
+
+def _interval_month_timings(
+    year: int,
+    month_number: int,
+    periods: Iterable[Interval],
+    local_time: Callable[[float], datetime],
+    polarity: str,
+) -> list[dict[str, str]]:
+    timings: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for period_start, period_end in merge_periods(periods):
+        local_start = local_time(period_start).replace(tzinfo=None)
+        local_end = local_time(period_end).replace(tzinfo=None)
+        month_start = datetime(year, month_number, 1)
+        month_end = datetime(year + 1, 1, 1) if month_number == 12 else datetime(year, month_number + 1, 1)
+        if local_start >= month_end or local_end <= month_start:
+            continue
+        date_label = _calendar_date_label(
+            max(local_start, month_start), min(local_end, month_end), month_start, month_end,
+        )
+        if date_label is None:
+            timing, kind = "All month", "all"
+        else:
+            kind, timing = date_label
+        key = (timing, kind, polarity)
+        if key not in seen:
+            timings.append({"type": kind, "dateLabel": timing, "polarity": polarity})
+            seen.add(key)
+    timings.sort(key=lambda item: (
+        0 if item["type"] == "all" else int(re.search(r"\d+", item["dateLabel"]).group()) if re.search(r"\d+", item["dateLabel"]) else 0,
+        {"until": 0, "range": 1, "from": 2, "all": -1}.get(item["type"], 3),
+        item["polarity"],
+    ))
+    return timings
+
+
+def add_dba_calendar_periods(
+    calendar_by_month: list[dict[str, object]],
+    year: int,
+    dba_bhavas: dict[int, list[Interval]],
+    dba_cuspal_bhavas: dict[int, list[Interval]],
+    local_time: Callable[[float], datetime],
+) -> list[dict[str, object]]:
+    """Attach location and cuspal periods to each labeled bhava topic by month."""
+    for month in calendar_by_month:
+        month_number = MONTH_NAMES.index(str(month["month"])) + 1
+        for topic in month.get("topics", []):
+            house = int(topic.get("bhava", 99))
+            if house not in range(1, 13):
+                topic["dbaLocation"] = []
+                topic["dbaCuspalLink"] = []
+                continue
+            previous_house = 12 if house == 1 else house - 1
+            location = _interval_month_timings(year, month_number, dba_bhavas.get(house, []), local_time, "favorable")
+            location.extend(_interval_month_timings(year, month_number, dba_bhavas.get(previous_house, []), local_time, "unfavorable"))
+            cuspal = _interval_month_timings(year, month_number, dba_cuspal_bhavas.get(house, []), local_time, "favorable")
+            cuspal.extend(_interval_month_timings(year, month_number, dba_cuspal_bhavas.get(previous_house, []), local_time, "unfavorable"))
+            topic["transit"] = topic.get("dates", [])
+            topic["dbaLocation"] = _dedupe_sort_calendar_timings(location)
+            topic["dbaCuspalLink"] = _dedupe_sort_calendar_timings(cuspal)
+            polarities = {str(item["polarity"]) for item in topic.get("dates", [])}
+            polarities.update(str(item["polarity"]) for item in topic["dbaLocation"])
+            polarities.update(str(item["polarity"]) for item in topic["dbaCuspalLink"])
+            topic["status"] = "mixed" if len(polarities) > 1 else (next(iter(polarities)) if polarities else "favorable")
+    return calendar_by_month
+
+
+def _dedupe_sort_calendar_timings(timings: list[dict[str, str]]) -> list[dict[str, str]]:
+    unique = {(item["type"], item["dateLabel"], item["polarity"]): item for item in timings}
+    return sorted(unique.values(), key=lambda item: (
+        0 if item["type"] == "all" else int(re.search(r"\d+", item["dateLabel"]).group()) if re.search(r"\d+", item["dateLabel"]) else 0,
+        {"until": 0, "range": 1, "from": 2, "all": -1}.get(item["type"], 3),
+        item["polarity"],
+    ))
 
 
 def calculate_annual_transits(
