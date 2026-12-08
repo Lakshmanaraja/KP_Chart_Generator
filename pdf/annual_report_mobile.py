@@ -27,6 +27,7 @@ MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSiz
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
 THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
+SOURCE_EMPTY = ParagraphStyle("Annual mobile empty calendar source", fontName="Helvetica", fontSize=5.5, leading=6.5, textColor=MUTED)
 STATUS_STYLES = {
     "favorable": (colors.HexColor("#1D4ED8"), colors.HexColor("#EFF6FF"), colors.HexColor("#BFDBFE"), "Favorable"),
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
@@ -41,12 +42,12 @@ class TimingPills(Flowable):
         super().__init__()
         self.timings = timings
         self.width = width
-        self.font_size = 6
-        self.line_height = 8.5
+        self.font_size = 5.5
+        self.line_height = 6.5
         self.gap_x = 3
         self.gap_y = 1
         self.padding_x = 3
-        self.padding_y = 0.7
+        self.padding_y = 0.5
         self.rows: list[list[tuple[float, float, float, str, object, object, object]]] = []
 
     def wrap(self, avail_width, avail_height):
@@ -98,7 +99,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             continue
         color, tint, border, status_label = STATUS_STYLES[status]
         topic_style = ParagraphStyle(f"Annual topic {status}", parent=THEME, textColor=INK)
-        status_style = ParagraphStyle(f"Annual status {status}", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=color, alignment=1)
+        status_style = ParagraphStyle(f"Annual status {status}", fontName="Helvetica-Bold", fontSize=5.5, leading=6.5, textColor=color, alignment=1)
         status_badge = Table([[Paragraph(escape(status_label), status_style)]], style=TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), tint),
             ("BOX", (0, 0), (-1, -1), 0.4, border),
@@ -135,7 +136,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
             source = Table([[
                 Paragraph(escape(caption), caption_style),
-                TimingPills(timings, max(1, width - 60)) if timings else Paragraph("—", SMALL),
+                TimingPills(timings, max(1, width - 60)) if timings else Paragraph("—", SOURCE_EMPTY),
             ]], colWidths=[60, width - 60], style=TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -149,8 +150,8 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("LINEBELOW", (0, -1), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
         ])))
     return rows
 
