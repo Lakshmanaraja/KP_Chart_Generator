@@ -3,8 +3,11 @@
 from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, time, timedelta, timezone
+from difflib import SequenceMatcher
 from itertools import groupby
 import math
+import re
+import unicodedata
 
 from fastapi import HTTPException
 import swisseph as swe
@@ -27,6 +30,43 @@ JULIAN_TOLERANCE = 1e-9
 MIN_PERIOD_DAYS = 15
 MIN_DBA_PERIOD_DAYS = 15
 LONG_STAY_TRANSIT_PLANETS = frozenset({"Jupiter", "Saturn", "Rahu", "Ketu"})
+
+ANNUAL_TOPICS = (
+    ("Relationship with spouse", "Spouse outlook", "These periods describe the astrological outlook for your relationship with your spouse.", (
+        ("", (7,), (6,)),
+    )),
+    ("Job or business", "", "The report applies separate transit rules to employment and business.", (
+        ("Job", (6,), (5,)),
+        ("Business", (10,), (9,)),
+    )),
+    ("Travel", "", "These periods describe the astrological outlook for travel plans.", (
+        ("Local travel", (3,), (2, 4)),
+        ("Long distance travel", (9,), (8,)),
+    )),
+    ("House building or land purchase", "Property outlook", "These periods describe the astrological outlook for building a house or buying land.", (
+        ("", (4,), (3,)),
+    )),
+    ("Relationship with children", "Children outlook", "These periods describe the general astrological outlook for your relationship with your children.", (
+        ("", (5,), (4,)),
+    )),
+    ("Health", "Health outlook", "These periods reflect astrological indicators for general wellbeing. Consult a clinician about symptoms or health concerns.", (
+        ("", (5, 9), (6, 8)),
+    )),
+)
+FAVORABLE_CALENDAR_LABELS = {
+    "Spouse outlook": "Warm partnership",
+    "Job outlook": "Career momentum",
+    "Business outlook": "Business growth",
+    "Local travel outlook": "Smooth short travel",
+    "Long distance travel outlook": "Long travel",
+    "Property outlook": "Home progress",
+    "Children outlook": "Family harmony",
+    "Health outlook": "Wellbeing",
+}
+MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
 
 
 def _signed_angle(degrees: float) -> float:
@@ -168,6 +208,116 @@ def favorable_only_periods(
         ("Favorable", start, end)
         for start, end in merge_periods(period for house in favorable for period in bhavas[house])
     ]
+
+
+def _calendar_labels(labels: Iterable[str]) -> list[str]:
+    unique: list[str] = []
+    normalized: list[str] = []
+    for label in labels:
+        value = re.sub(
+            r"[^a-z0-9]+", " ",
+            unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().casefold(),
+        ).strip()
+        if not value or not 1 <= len(label.split()) <= 5 or re.search(r"\b\d+\b", label):
+            continue
+        if any(
+            value == prior or SequenceMatcher(None, value, prior).ratio() >= 0.88
+            for prior in normalized
+        ):
+            continue
+        unique.append(label)
+        normalized.append(value)
+    return unique
+
+
+def _join_calendar_labels(labels: Iterable[str]) -> str:
+    labels = _calendar_labels(labels)
+    if len(labels) < 2:
+        return labels[0] if labels else ""
+    if len(labels) == 2:
+        return f"{labels[0]} & {labels[1]}"
+    return f"{', '.join(labels[:-1])} & {labels[-1]}"
+
+
+def _calendar_date_label(
+    start: datetime, end_exclusive: datetime, month_start: datetime, month_end: datetime,
+) -> tuple[str, str] | None:
+    if start <= month_start and end_exclusive >= month_end:
+        return None
+    last_active = (end_exclusive - timedelta(microseconds=1)).date()
+    starts_mid_month = start > month_start
+    ends_mid_month = end_exclusive < month_end
+    month = month_start.strftime("%b")
+    if starts_mid_month and ends_mid_month and start.month == last_active.month:
+        return "range", f"{start.day}–{last_active.day} {month}"
+    if starts_mid_month:
+        return "from", f"From {start.day} {month}"
+    if ends_mid_month:
+        return "until", f"Until {last_active.day} {month}"
+    return None
+
+
+def build_favorable_calendar(
+    year: int,
+    transit_rows: list[tuple[int, str, float, float]],
+    local_time: Callable[[float], datetime],
+) -> list[dict[str, object]]:
+    """Build the shared API/PDF calendar payload from favorable transit periods."""
+    draft = {month: {"all_month": [], "partial": {}} for month in range(1, 13)}
+    for _, table_label, _, indicators in ANNUAL_TOPICS:
+        for subheading, favorable, _ in indicators:
+            section_label = f"{subheading} outlook" if subheading else table_label
+            label = FAVORABLE_CALENDAR_LABELS[section_label]
+            periods = merge_periods(
+                (start, end) for house, _, start, end in transit_rows if house in favorable
+            )
+            for period_start, period_end in periods:
+                local_start = local_time(period_start).replace(tzinfo=None)
+                local_end = local_time(period_end).replace(tzinfo=None)
+                for month in range(1, 13):
+                    month_start = datetime(year, month, 1)
+                    month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+                    if local_start >= month_end or local_end <= month_start:
+                        continue
+                    start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
+                    date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
+                    if date_label is None:
+                        draft[month]["all_month"].append(label)
+                    else:
+                        window_type, formatted_date = date_label
+                        key = (window_type, formatted_date)
+                        draft[month]["partial"].setdefault(key, []).append(label)
+
+    calendar = []
+    for month, month_name in enumerate(MONTH_NAMES, start=1):
+        all_labels = _calendar_labels(draft[month]["all_month"])
+        partial_windows = []
+
+        def boundary_order(item: tuple[tuple[str, str], list[str]]) -> tuple[int, int, str]:
+            (window_type, date_label), _ = item
+            day = int(re.search(r"\d+", date_label).group())
+            return day, {"until": 0, "range": 1, "from": 2}.get(window_type, 3), date_label
+
+        for (window_type, date_label), labels in sorted(
+            draft[month]["partial"].items(), key=boundary_order,
+        ):
+            labels = [
+                label for label in _calendar_labels(labels)
+                if not any(
+                    SequenceMatcher(None, re.sub(r"\W+", " ", label.casefold()).strip(),
+                                     re.sub(r"\W+", " ", full.casefold()).strip()).ratio() >= 0.88
+                    for full in all_labels
+                )
+            ]
+            joined = _join_calendar_labels(labels)
+            if joined:
+                partial_windows.append({"type": window_type, "dateLabel": date_label, "label": joined})
+        calendar.append({
+            "month": month_name,
+            "allMonth": _join_calendar_labels(all_labels) or None,
+            "partialWindows": partial_windows,
+        })
+    return calendar
 
 
 def calculate_annual_transits(

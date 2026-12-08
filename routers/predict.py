@@ -7,7 +7,11 @@ from fastapi.responses import Response
 
 from models.schemas import AnnualReportRequest, PredictionPdfComposeRequest, PredictionPeriodsRequest, PredictionReportBatchRequest, PredictionReportRequest
 from pdf.annual_report import render_annual_report
-from services.annual_report_service import CHART_COLUMNS, calculate_annual_transits
+from services.annual_report_service import (
+    CHART_COLUMNS,
+    build_favorable_calendar,
+    calculate_annual_transits,
+)
 from services.client_gender_service import read_authorized_client
 from services.predict_service import (
     create_combined_prediction_pdf,
@@ -83,10 +87,11 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
     name, bhavas, transit_rows, dba_bhavas, dba_rows, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
+    monthly_calendar = build_favorable_calendar(payload.year, transit_rows, local_time)
     return Response(
         render_annual_report(
             payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
-            dba_cuspal_bhavas, local_time,
+            dba_cuspal_bhavas, local_time, monthly_calendar,
         ),
         media_type="application/pdf",
         headers={
@@ -94,6 +99,24 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.post("/api/annual-report/calendar")
+def annual_report_calendar(payload: AnnualReportRequest, authorization: str | None = Header(default=None)):
+    """Return the same consolidated favorable calendar data used by annual report PDFs."""
+    saved = read_authorized_client(
+        payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
+    )
+    _, _, transit_rows, _, _, _, local_time = calculate_annual_transits(saved, payload.year)
+    months = build_favorable_calendar(payload.year, transit_rows, local_time)
+    return {
+        "year": payload.year,
+        "months": months,
+        "activeMonths": [
+            month["month"] for month in months
+            if month["allMonth"] or month["partialWindows"]
+        ],
+    }
 
 
 @router.post("/api/marriage", dependencies=[Depends(auth)])
