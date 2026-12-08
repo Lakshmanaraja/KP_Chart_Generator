@@ -1,6 +1,5 @@
 """Mobile-size annual prediction report body; the shared branded cover is added by the API."""
 from collections.abc import Callable
-from calendar import monthrange
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -24,55 +23,109 @@ SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSi
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
 SMALL_BOLD = ParagraphStyle("Annual mobile small bold", fontName="Helvetica-Bold", fontSize=7.2, leading=8.8, textColor=INK)
-MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=7.4, leading=9, textColor=BLUE)
+MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
+TAG = ParagraphStyle("Annual mobile tag", fontName="Helvetica-Bold", fontSize=6.2, leading=8, textColor=BLUE)
+DATE = ParagraphStyle("Annual mobile date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 
 
-def _join_labels(value: object) -> str:
-    if isinstance(value, list):
-        labels = [str(label).strip() for label in value if str(label).strip()]
-        return "  ·  ".join(escape(label) for label in labels)
-    return escape(str(value or ""))
-
-
-def _calendar_table(year: int, months: list[dict[str, object]]) -> Table:
+def _theme_pills(labels: object, width: float, *, pale: bool = False) -> Table:
+    if not isinstance(labels, list):
+        labels = [labels] if labels else []
+    cells = []
+    for label in labels:
+        clean = str(label).strip()
+        if not clean:
+            continue
+        pill = Table([[Paragraph(escape(clean), SMALL)]], colWidths=[max(30, width / 2 - 4)], style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), PALE_BLUE if pale else colors.white),
+            ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#DBEAFE")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        cells.append(pill)
+    if not cells:
+        return Table([[Paragraph("No favorable windows", SMALL)]], colWidths=[width])
+    # Two equal columns create compact, naturally wrapping pill rows without separators.
     rows = []
-    for month_number, item in enumerate(months, start=1):
-        month_name = str(item.get("month", ""))
-        day_count = monthrange(year, month_number)[1]
-        all_month_labels = item.get("allMonthLabels")
-        if not isinstance(all_month_labels, list):
-            all_month_labels = [item.get("allMonth")] if item.get("allMonth") else []
-        details = []
-        if all_month_labels:
-            details.append(Paragraph(
-                f'<font color="#1D4ED8"><b>ALL MONTH</b></font>  {_join_labels(all_month_labels)}',
-                SMALL,
-            ))
-        for window in item.get("partialWindows") or []:
+    for index in range(0, len(cells), 2):
+        row = cells[index:index + 2]
+        if len(row) == 1:
+            row.append("")
+        rows.append(row)
+    return Table(rows, colWidths=[width / 2, width / 2], hAlign="LEFT", style=TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 1),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+    ]))
+
+
+def _month_card(item: dict[str, object]) -> Table:
+    month_name = str(item.get("month", ""))
+    card_width = WIDTH
+    inner_width = card_width - 18
+    content = [Paragraph(escape(month_name), MONTH)]
+    all_month_labels = item.get("allMonthLabels")
+    if not isinstance(all_month_labels, list):
+        all_month_labels = [item.get("allMonth")] if item.get("allMonth") else []
+    if all_month_labels:
+        content.append(Table([[Paragraph("ALL MONTH", TAG), _theme_pills(all_month_labels, inner_width - 58, pale=True)]], colWidths=[58, inner_width - 58], style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ])))
+    windows = item.get("partialWindows") or []
+    if windows:
+        content.append(Spacer(1, 5))
+        content.append(Table([[""]], colWidths=[inner_width], rowHeights=[0.6], style=TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -1), 0.5, RULE),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ])))
+        for window in windows:
             labels = window.get("labels")
             if not isinstance(labels, list):
                 labels = [window.get("label", "")]
-            details.append(Paragraph(
-                f'<font color="#1D4ED8"><b>{escape(str(window.get("dateLabel", "")))}</b></font>'
-                f'  {_join_labels(labels)}',
-                SMALL,
-            ))
-        if not details:
-            details.append(Paragraph("No favorable windows", SMALL))
-        rows.append([
-            Paragraph(f'{escape(month_name)}<br/><font size="6" color="#64748B">{day_count} DAYS</font>', MONTH),
-            details,
-        ])
-    month_col_width = 60
-    return LongTable(rows, colWidths=(month_col_width, WIDTH - month_col_width), repeatRows=0, hAlign="LEFT", style=TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), PALE_BLUE),
-        ("TEXTCOLOR", (0, 0), (0, -1), BLUE),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.45, RULE),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            content.append(Table([[
+                Paragraph(escape(str(window.get("dateLabel", ""))), DATE),
+                _theme_pills(labels, inner_width - 69),
+            ]], colWidths=[69, inner_width - 69], hAlign="LEFT", style=TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+            ])))
+    if not all_month_labels and not windows:
+        content.append(Paragraph("No favorable windows", SMALL))
+    return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+        ("BOX", (0, 0), (-1, -1), 0.6, RULE),
+        ("LINEBEFORE", (0, 0), (0, -1), 2, BLUE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+
+
+def _calendar_table(year: int, months: list[dict[str, object]]) -> LongTable:
+    del year  # Month length is intentionally omitted in the mobile card layout.
+    rows = [[_month_card(item)] for item in months]
+    return LongTable(rows, colWidths=[WIDTH], repeatRows=0, hAlign="LEFT", style=TableStyle([
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ]))
 
 
