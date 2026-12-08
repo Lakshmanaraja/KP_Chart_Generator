@@ -78,6 +78,7 @@ def render_annual_report(
     year: int,
     name: str,
     bhavas: dict[int, list[Interval]],
+    transit_rows: list[tuple[int, str, float, float]],
     dba_bhavas: dict[int, list[Interval]],
     dba_rows: list[tuple[int, str, str, str, float, float]],
     dba_cuspal_bhavas: dict[int, list[Interval]],
@@ -99,14 +100,14 @@ def render_annual_report(
         Paragraph(escape(name), BODY), PageBreak(),
         Paragraph("Planetary transits by bhava", HEADING),
         Paragraph(
-            f"Date ranges combine all planetary transits through each natal bhava. "
+            f"Date ranges combine all planetary transits through each natal bhava. Planet names show which "
+            f"planet or planets are in that bhava during each range. "
             f"Times use the saved chart offset (UTC{offset[:3]}:{offset[3:]}).",
             BODY,
         ),
-        _date_table("Bhava", [
-            (str(house), format_time(start), format_time(end))
-            for house, periods in sorted(bhavas.items())
-            for start, end in periods
+        _transit_table([
+            (str(house), planets, format_time(start), format_time(end))
+            for house, planets, start, end in transit_rows
         ]),
         PageBreak(),
         Paragraph("Bhukthi, Antara and Sukshama periods by bhava", HEADING),
@@ -211,6 +212,26 @@ def _dba_date_table(
     return LongTable(
         [("Bhava", "Dasa", link_label, "From (local time)", "Until (exclusive)"), *rows],
         colWidths=(TABLE_WIDTH * 0.09, TABLE_WIDTH * 0.13, TABLE_WIDTH * 0.23, TABLE_WIDTH * 0.275, TABLE_WIDTH * 0.275),
+        repeatRows=1,
+        hAlign="LEFT",
+        style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), ACCENT),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("TEXTCOLOR", (0, 1), (-1, -1), INK),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE]),
+            ("LINEBELOW", (0, -1), (-1, -1), 0.5, RULE),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]),
+    )
+
+
+def _transit_table(rows: list[tuple[str, str, str, str]]) -> LongTable:
+    return LongTable(
+        [("Bhava", "Planet(s)", "From (local time)", "Until (exclusive)"), *rows],
+        colWidths=(TABLE_WIDTH * 0.12, TABLE_WIDTH * 0.22, TABLE_WIDTH * 0.33, TABLE_WIDTH * 0.33),
         repeatRows=1,
         hAlign="LEFT",
         style=TableStyle([

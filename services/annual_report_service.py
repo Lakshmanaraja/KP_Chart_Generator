@@ -102,6 +102,46 @@ def merge_periods(periods: Iterable[Interval]) -> list[Interval]:
     return merged
 
 
+def transit_rows_by_bhava(
+    planets_by_bhava: dict[int, dict[str, list[Interval]]],
+    bhavas: dict[int, list[Interval]],
+    minimum_days: int = MIN_PERIOD_DAYS,
+) -> list[tuple[int, str, float, float]]:
+    """Split consolidated bhava ranges where the active transit planet set changes."""
+    rows: list[tuple[int, str, float, float]] = []
+    for house, periods in sorted(bhavas.items()):
+        planet_periods = {
+            planet: merge_periods(intervals)
+            for planet, intervals in planets_by_bhava[house].items()
+        }
+        for start, end in merge_periods(periods):
+            if end - start < minimum_days:
+                continue
+            boundaries = {start, end}
+            for intervals in planet_periods.values():
+                for planet_start, planet_end in intervals:
+                    if start < planet_start < end:
+                        boundaries.add(planet_start)
+                    if start < planet_end < end:
+                        boundaries.add(planet_end)
+            ordered = sorted(boundaries)
+            for segment_start, segment_end in zip(ordered, ordered[1:]):
+                midpoint = (segment_start + segment_end) / 2
+                active = sorted(
+                    planet for planet, intervals in planet_periods.items()
+                    if any(period_start <= midpoint < period_end for period_start, period_end in intervals)
+                )
+                if not active:
+                    continue
+                planet_names = ", ".join(active)
+                if rows and rows[-1][0] == house and rows[-1][1] == planet_names and rows[-1][3] == segment_start:
+                    previous = rows[-1]
+                    rows[-1] = (house, planet_names, previous[2], segment_end)
+                else:
+                    rows.append((house, planet_names, segment_start, segment_end))
+    return rows
+
+
 def topic_periods(
     bhavas: dict[int, list[Interval]],
     favorable: tuple[int, ...],
@@ -127,7 +167,7 @@ def topic_periods(
 
 def calculate_annual_transits(
     saved: dict, year: int
-) -> tuple[str, dict[int, list[Interval]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
+) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
         birth_time = time.fromisoformat(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
@@ -180,10 +220,11 @@ def calculate_annual_transits(
     end = start + (date(year + 1, 1, 1) - local_start.date()).days
     angles = [angle for angle, _ in cusps]
     bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
+    planets_by_bhava: dict[int, dict[str, list[Interval]]] = {number: {} for number in range(1, 13)}
     # Ketu moves opposite the mean north node (Rahu).
-    planets = [(planet, 0.0) for planet, _ in PLANETS] + [(swe.MEAN_NODE, 180.0)]
+    planets = [(planet, 0.0, name) for planet, name in PLANETS] + [(swe.MEAN_NODE, 180.0, "Ketu")]
     try:
-        for planet, planet_offset in planets:
+        for planet, planet_offset, planet_name in planets:
             def position(jd: float) -> tuple[float, float]:
                 return _position(jd, planet, planet_offset)
 
@@ -192,11 +233,14 @@ def calculate_annual_transits(
                 longitude, _ = position((a + b) / 2)
                 _, bhava = cusps[bisect_right(angles, longitude) - 1]
                 bhavas[bhava].append((a, b))
+                planets_by_bhava[bhava].setdefault(planet_name, []).append((a, b))
     except swe.Error:
         raise HTTPException(503, "Planetary transit calculations are temporarily unavailable") from None
 
     def local_time(jd: float) -> datetime:
         return local_start + timedelta(seconds=round((jd - start) * 86400))
+
+    transit_rows = transit_rows_by_bhava(planets_by_bhava, bhavas)
 
     # DBA dates are generated in local birth time. Clip each Bhukthi, Antara and Sukshama
     # to the selected local calendar year, then map its lord's natal location.
@@ -253,7 +297,7 @@ def calculate_annual_transits(
             if period[1] - period[0] >= minimum_duration
         ]
         for house, periods in bhavas.items()
-    }, {
+    }, transit_rows, {
         house: merge_periods(periods)
         for house, periods in dba_bhavas.items()
     }, dba_rows, {

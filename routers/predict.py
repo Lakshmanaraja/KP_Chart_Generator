@@ -82,10 +82,10 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     saved = read_authorized_client(
         payload.chart_id, authorization, CHART_COLUMNS, purpose="a saved birth chart",
     )
-    name, bhavas, dba_bhavas, dba_rows, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
+    name, bhavas, transit_rows, dba_bhavas, dba_rows, dba_cuspal_bhavas, local_time = calculate_annual_transits(saved, payload.year)
     return Response(
         render_annual_report(
-            payload.year, name, bhavas, dba_bhavas, dba_rows,
+            payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
             dba_cuspal_bhavas, local_time,
         ),
         media_type="application/pdf",
