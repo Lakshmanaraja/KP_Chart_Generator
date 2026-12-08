@@ -1,6 +1,7 @@
 """Mobile-size annual prediction report body; the shared branded cover is added by the API."""
 from collections.abc import Callable
 from io import BytesIO
+import re
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -23,12 +24,9 @@ TITLE = ParagraphStyle("Annual mobile title", fontName="Helvetica-Bold", fontSiz
 SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=7.5, leading=9, textColor=MUTED, spaceAfter=7)
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
-DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
-TRANSIT_ENTRY = ParagraphStyle("Annual mobile transit entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
-MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
-DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
-DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
 THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
+CALENDAR_TIMING = ParagraphStyle("Annual mobile calendar timing", fontName="Helvetica", fontSize=6.2, leading=8, textColor=INK)
+MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=14, leading=17, textColor=BLUE, spaceAfter=5)
 STATUS_STYLES = {
     "favorable": (colors.HexColor("#1D4ED8"), colors.HexColor("#EFF6FF"), colors.HexColor("#BFDBFE"), "Favorable"),
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
@@ -63,100 +61,49 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("TOPPADDING", (0, 0), (-1, -1), 0),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
         ]))
-        mixed = status == "mixed"
-        block_rows = []
-        for caption, key in (
-            ("Transit", "transit"),
-            ("DBA Location", "dbaLocation"),
-            ("DBA Cuspal Link", "dbaCuspalLink"),
-        ):
-            if key == "transit":
-                entries = []
-                source_timings = topic.get("transit", topic.get("dates", []))
-            else:
-                entries = topic.get("dbaLocationEntries" if key == "dbaLocation" else "dbaCuspalLinkEntries", [])
-                source_timings = []
-            timings = []
-            for timing in source_timings:
-                date_label = str(timing.get("dateLabel", "")).strip()
+        grouped: dict[str, set[tuple[str, str]]] = {"favorable": set(), "unfavorable": set()}
+        for source_key in ("transit", "dbaLocation", "dbaCuspalLink"):
+            source = topic.get(source_key, topic.get("dates", []) if source_key == "transit" else [])
+            for timing in source:
                 polarity = str(timing.get("polarity", ""))
+                if polarity not in grouped:
+                    continue
+                date_label = str(timing.get("dateLabel", "")).strip()
                 kind = str(timing.get("type", ""))
-                display = date_label
-                if mixed:
-                    display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
-                timings.append({"text": display, "type": kind})
-            if key == "transit" and not timings or key != "transit" and not entries:
+                if date_label:
+                    grouped[polarity].add((kind, date_label))
+        timing_rows = []
+        for polarity, label_text, polarity_color in (
+            ("favorable", "Fav", "#1D4ED8"),
+            ("unfavorable", "Unfav", "#475569"),
+        ):
+            windows = sorted(
+                grouped[polarity],
+                key=lambda item: (
+                    0 if item[0] == "all" else int(re.search(r"\d+", item[1]).group()) if re.search(r"\d+", item[1]) else 0,
+                    {"until": 0, "range": 1, "from": 2, "all": -1}.get(item[0], 3),
+                ),
+            )
+            if not windows:
                 continue
-            caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
-            if key == "transit":
-                detail_rows = []
-                for timing in source_timings:
-                    kind = str(timing.get("type", ""))
-                    date_label = escape(str(timing.get("dateLabel", "")))
-                    date_color = "#1D4ED8" if kind in {"from", "range"} else "#0F172A" if kind == "until" else "#475569"
-                    polarity = str(timing.get("polarity", ""))
-                    if mixed:
-                        date_label += " · " + ("Fav" if polarity == "favorable" else "Unfav")
-                    planets = ", ".join(escape(str(planet)) for planet in timing.get("planets", [])) or "—"
-                    detail_rows.append([Paragraph(
-                        f'<font color="{date_color}"><b>{date_label}</b></font><br/>'
-                        f'<font color="#475569">Planets: {planets}</font>', TRANSIT_ENTRY,
-                    )])
-                detail_content = Table(detail_rows, colWidths=[width - 60], style=TableStyle([
-                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                    ("TOPPADDING", (0, 0), (-1, -1), 0),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-                ]))
-            else:
-                detail_rows = []
-                for entry in entries:
-                    chain_parts = []
-                    for field, label_text in (("dasa", "Dasa"), ("bhukthi", "Bhukthi"), ("antara", "Antara"), ("sukshama", "Sukshama")):
-                        lord = entry.get(field)
-                        if lord:
-                            chain_parts.append(f"{label_text} {escape(str(lord))}")
-                    chain = " · ".join(chain_parts)
-                    if key == "dbaCuspalLink":
-                        linked = entry.get("cuspalLink") or []
-                        linked_text = ", ".join(str(value) for value in linked)
-                        if linked_text:
-                            chain += f" · Link Bhava {escape(linked_text)}"
-                    polarity = str(entry.get("polarity", ""))
-                    date_label = escape(str(entry.get("dateLabel", "")))
-                    date_color = "#1D4ED8" if entry.get("type") == "from" else "#0F172A"
-                    polarity_text = " · Fav" if polarity == "favorable" else " · Unfav"
-                    if mixed:
-                        date_label += polarity_text
-                    detail_rows.append([Paragraph(
-                        f"{chain}<br/><font color=\"{date_color}\"><b>{date_label}</b></font>", DBA_ENTRY,
-                    )])
-                detail_content = Table(detail_rows, colWidths=[width - 60], style=TableStyle([
-                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                    ("TOPPADDING", (0, 0), (-1, -1), 0),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-                ]))
-            source = Table([[
-                Paragraph(escape(caption), caption_style),
-                detail_content,
-            ]], colWidths=[60, width - 60], style=TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 0),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-            ]))
-            block_rows.append(source)
-        if not block_rows:
+            date_spans = []
+            for kind, date_label in windows:
+                date_color = "#1D4ED8" if kind == "from" else "#0F172A" if kind == "until" else "#475569"
+                nowrap_date = escape(date_label).replace(" ", "&#160;")
+                date_spans.append(f'<font color="{date_color}"><b>{nowrap_date}</b></font>')
+            timing_rows.append([Paragraph(
+                f'<font color="{polarity_color}"><b>{label_text}:</b></font> '
+                + " · ".join(date_spans), CALENDAR_TIMING,
+            )])
+        if not timing_rows:
             continue
-        rows.append(Table([[header], *[[block] for block in block_rows]], colWidths=[width], style=TableStyle([
+        rows.append(Table([[header], *timing_rows], colWidths=[width], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LINEBELOW", (0, -1), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ])))
     return rows
 
@@ -190,13 +137,10 @@ def _calendar_legend() -> Table:
     ]))
 
 
-def _month_card(month: dict[str, object]) -> Table:
-    month_name = str(month.get("month", ""))
-    card_width = WIDTH
+def _month_card(month: dict[str, object], card_width: float = WIDTH) -> Table:
     inner_width = card_width - 18
-    content = [Paragraph(escape(month_name), MONTH)]
     topic_rows = _calendar_topic_rows(month, inner_width)
-    content.extend(topic_rows or [Paragraph("No labeled periods this month", SMALL)])
+    content = list(topic_rows) if topic_rows else [Paragraph("No labeled periods this month", SMALL)]
     return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
         ("NOSPLIT", (0, 0), (-1, -1)),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
@@ -263,14 +207,13 @@ def render_annual_report_mobile(
         if index:
             story.append(PageBreak())
         month_name = str(month.get("month", ""))
-        story.append(Paragraph(f"{escape(month_name)} {year}", TITLE))
+        story.append(Paragraph(f"{escape(month_name)} {year}", MONTH))
         if index == 0:
             story.extend([
                 Paragraph(f"{escape(name)} · Annual Prediction Calendar · Local dates", SUBTITLE),
                 _calendar_legend(),
             ])
-        topic_rows = _calendar_topic_rows(month, WIDTH - 18)
-        story.extend(topic_rows or [Paragraph("No calendar entries this month.", SMALL)])
+        story.append(_month_card(month, WIDTH))
     story.extend([
         PageBreak(),
         Paragraph("Planetary Transits by Bhava", TITLE),
