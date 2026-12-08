@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.platypus import Flowable, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from services.annual_report_service import ANNUAL_TOPICS, Interval, favorable_only_periods
 
@@ -24,6 +24,7 @@ SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSi
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
 DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
+TRANSIT_ENTRY = ParagraphStyle("Annual mobile transit entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
@@ -33,61 +34,6 @@ STATUS_STYLES = {
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
     "mixed": (colors.HexColor("#5B21B6"), colors.HexColor("#F5F3FF"), colors.HexColor("#DDD6FE"), "Mixed"),
 }
-
-
-class TimingPills(Flowable):
-    """Fit-content timing pills that wrap naturally without half-width gaps."""
-
-    def __init__(self, timings: list[dict[str, str]], width: float):
-        super().__init__()
-        self.timings = timings
-        self.width = width
-        self.font_size = 5.5
-        self.line_height = 6.5
-        self.gap_x = 3
-        self.gap_y = 1
-        self.padding_x = 3
-        self.padding_y = 0.5
-        self.rows: list[list[tuple[float, float, float, str, object, object, object]]] = []
-
-    def wrap(self, avail_width, avail_height):
-        self.width = min(self.width, avail_width)
-        self.rows = []
-        row = []
-        x = 0.0
-        for item in self.timings:
-            text = item["text"]
-            kind = item["type"]
-            width = stringWidth(text, "Helvetica-Bold", self.font_size) + self.padding_x * 2
-            if row and x + width > self.width:
-                self.rows.append(row)
-                row = []
-                x = 0.0
-            if kind == "all":
-                text_color, fill, border = colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1")
-            elif kind == "until":
-                text_color, fill, border = INK, colors.HexColor("#F8FAFC"), colors.HexColor("#CBD5E1")
-            else:
-                text_color, fill, border = BLUE, PALE_BLUE, colors.HexColor("#BFDBFE")
-            row.append((x, width, self.line_height, text, text_color, fill, border))
-            x += width + self.gap_x
-        if row:
-            self.rows.append(row)
-        self.height = max(self.line_height, len(self.rows) * self.line_height + max(0, len(self.rows) - 1) * self.gap_y)
-        return self.width, self.height
-
-    def draw(self):
-        canvas = self.canv
-        for row_index, row in enumerate(self.rows):
-            y = self.height - (row_index + 1) * self.line_height - row_index * self.gap_y
-            for x, width, height, text, text_color, fill, border in row:
-                canvas.setFillColor(fill)
-                canvas.setStrokeColor(border)
-                canvas.setLineWidth(0.35)
-                canvas.roundRect(x, y, width, height, 3, stroke=1, fill=1)
-                canvas.setFillColor(text_color)
-                canvas.setFont("Helvetica-Bold", self.font_size)
-                canvas.drawString(x + self.padding_x, y + self.padding_y + 1, text)
 
 
 def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
@@ -143,7 +89,25 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 continue
             caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
             if key == "transit":
-                detail_content = TimingPills(timings, max(1, width - 60))
+                detail_rows = []
+                for timing in source_timings:
+                    kind = str(timing.get("type", ""))
+                    date_label = escape(str(timing.get("dateLabel", "")))
+                    date_color = "#1D4ED8" if kind in {"from", "range"} else "#0F172A" if kind == "until" else "#475569"
+                    polarity = str(timing.get("polarity", ""))
+                    if mixed:
+                        date_label += " · " + ("Fav" if polarity == "favorable" else "Unfav")
+                    planets = ", ".join(escape(str(planet)) for planet in timing.get("planets", [])) or "—"
+                    detail_rows.append([Paragraph(
+                        f'<font color="{date_color}"><b>{date_label}</b></font><br/>'
+                        f'<font color="#475569">Planets: {planets}</font>', TRANSIT_ENTRY,
+                    )])
+                detail_content = Table(detail_rows, colWidths=[width - 60], style=TableStyle([
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                ]))
             else:
                 detail_rows = []
                 for entry in entries:

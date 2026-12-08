@@ -150,11 +150,13 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
                 "favorable": {
                     "allMonth": favorable_month["allMonth"],
                     "allMonthLabels": favorable_month["allMonthLabels"],
+                    "allMonthPlanets": favorable_month["allMonthPlanets"],
                     "partialWindows": favorable_month["partialWindows"],
                 },
                 "notFavorable": {
                     "allMonth": not_favorable_month["allMonth"],
                     "allMonthLabels": not_favorable_month["allMonthLabels"],
+                    "allMonthPlanets": not_favorable_month["allMonthPlanets"],
                     "partialWindows": not_favorable_month["partialWindows"],
                 },
             }

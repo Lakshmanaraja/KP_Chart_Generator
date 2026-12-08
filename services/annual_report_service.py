@@ -359,7 +359,17 @@ def build_favorable_calendar(
             and isinstance(label, str) and 1 <= len(label.split()) <= 5
             and not re.search(r"\b\d+\b", label)
         })
-    draft = {month: {"all_month": [], "partial": {}} for month in range(1, 13)}
+    draft = {
+        month: {"all_month": [], "all_month_planets": {}, "partial": {}}
+        for month in range(1, 13)
+    }
+    planet_ranges_by_bhava: dict[int, list[tuple[str, datetime, datetime]]] = {}
+    for house, planet, start, end in transit_rows:
+        planet_ranges_by_bhava.setdefault(house, []).append((
+            planet,
+            local_time(start).replace(tzinfo=None),
+            local_time(end).replace(tzinfo=None),
+        ))
     # The annual calendar is a chart-wide transit summary, so include every
     # bhava that has a configured label and an in-year transit. Topic-specific
     # favorable rules still control the report sections, but must not hide
@@ -380,13 +390,18 @@ def build_favorable_calendar(
                 if local_start >= month_end or local_end <= month_start:
                     continue
                 start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
+                planets = sorted({
+                    planet for planet, planet_start, planet_end in planet_ranges_by_bhava.get(house, [])
+                    if planet_start < end_exclusive and planet_end > start
+                })
                 date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
                 if date_label is None:
                     draft[month]["all_month"].append(label)
+                    draft[month]["all_month_planets"].setdefault(label, set()).update(planets)
                 else:
                     window_type, formatted_date = date_label
                     key = (window_type, formatted_date)
-                    draft[month]["partial"].setdefault(key, []).append(label)
+                    draft[month]["partial"].setdefault(key, {}).setdefault(label, set()).update(planets)
 
     calendar = []
     for month, month_name in enumerate(MONTH_NAMES, start=1):
@@ -398,9 +413,10 @@ def build_favorable_calendar(
             day = int(re.search(r"\d+", date_label).group())
             return day, {"until": 0, "range": 1, "from": 2}.get(window_type, 3), date_label
 
-        for (window_type, date_label), labels in sorted(
+        for (window_type, date_label), labels_planets in sorted(
             draft[month]["partial"].items(), key=boundary_order,
         ):
+            labels = list(labels_planets)
             labels = [
                 label for label in _calendar_labels(labels)
                 if not any(
@@ -411,14 +427,22 @@ def build_favorable_calendar(
             ]
             joined = _join_calendar_labels(labels)
             if joined:
+                planets_by_label = {
+                    label: sorted(labels_planets.get(label, set())) for label in labels
+                }
                 partial_windows.append({
                     "type": window_type, "dateLabel": date_label,
                     "label": joined, "labels": labels,
+                    "planetsByLabel": planets_by_label,
                 })
         calendar.append({
             "month": month_name,
             "allMonth": _join_calendar_labels(all_labels) or None,
             "allMonthLabels": all_labels,
+            "allMonthPlanets": {
+                label: sorted(draft[month]["all_month_planets"].get(label, set()))
+                for label in all_labels
+            },
             "partialWindows": partial_windows,
         })
     return calendar
@@ -453,7 +477,7 @@ def combine_monthly_calendars(
         def normalized_label(label: str) -> str:
             return re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().casefold()).strip()
 
-        def add(label_value: object, timing: str, window_type: str, polarity: str) -> None:
+        def add(label_value: object, timing: str, window_type: str, polarity: str, planets: Iterable[str] = ()) -> None:
             label = " ".join(str(label_value).split())
             if not label or not 1 <= len(label.split()) <= 5 or re.search(r"\b\d+\b", label):
                 return
@@ -467,22 +491,36 @@ def combine_monthly_calendars(
             topic = topics.setdefault(canonical, {"label": label, "polarities": set(), "dates": [], "seen": set()})
             topic["polarities"].add(polarity)
             date_key = (timing, window_type, polarity)
+            active_planets = sorted(set(str(planet) for planet in planets if str(planet).strip()))
             if date_key not in topic["seen"]:
-                topic["dates"].append({"type": window_type, "dateLabel": timing, "polarity": polarity})
+                topic["dates"].append({
+                    "type": window_type, "dateLabel": timing, "polarity": polarity,
+                    "planets": active_planets,
+                })
                 topic["seen"].add(date_key)
+            else:
+                existing = next(date for date in topic["dates"] if (
+                    date["dateLabel"], date["type"], date["polarity"]
+                ) == date_key)
+                existing["planets"] = sorted(set(existing.get("planets", [])) | set(active_planets))
 
         for month_data, polarity in ((favorable_month, "favorable"), (not_favorable_month, "unfavorable")):
             all_labels = month_data.get("allMonthLabels")
             if not isinstance(all_labels, list):
                 all_labels = [month_data.get("allMonth")] if month_data.get("allMonth") else []
+            all_month_planets = month_data.get("allMonthPlanets") or {}
             for label in all_labels:
-                add(label, "All month", "all", polarity)
+                add(label, "All month", "all", polarity, all_month_planets.get(label, []))
             for window in month_data.get("partialWindows") or []:
                 labels = window.get("labels")
                 if not isinstance(labels, list):
                     labels = [window.get("label", "")]
+                planets_by_label = window.get("planetsByLabel") or {}
                 for label in labels:
-                    add(label, str(window.get("dateLabel", "")), str(window.get("type", "range")), polarity)
+                    add(
+                        label, str(window.get("dateLabel", "")), str(window.get("type", "range")), polarity,
+                        planets_by_label.get(label, []),
+                    )
 
         normalized_to_bhava: dict[str, int] = {}
         labels_by_bhava = dict(DEFAULT_CALENDAR_BHAVA_LABELS)
