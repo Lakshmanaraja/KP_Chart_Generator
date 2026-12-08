@@ -14,6 +14,7 @@ from services.annual_report_service import (
     build_favorable_calendar,
     build_not_favorable_calendar,
     calculate_annual_transits,
+    combine_monthly_calendars,
     read_calendar_bhava_labels,
 )
 from services.client_gender_service import read_authorized_client
@@ -94,6 +95,7 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     monthly_calendar = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     not_favorable_calendar = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
+    calendar_by_month = combine_monthly_calendars(monthly_calendar, not_favorable_calendar)
     if payload.version == "mobile":
         if not payload.cover_pdf_base64:
             raise HTTPException(422, "A shared mobile report cover is required for mobile annual reports")
@@ -101,7 +103,7 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
             raise HTTPException(413, "The mobile report cover is too large")
         body = render_annual_report_mobile(
             payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
-            dba_cuspal_bhavas, local_time, monthly_calendar, not_favorable_calendar,
+            dba_cuspal_bhavas, local_time, calendar_by_month,
         )
         pdf = compose_prediction_pdfs(
             payload.cover_pdf_base64,
@@ -134,13 +136,14 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
     calendar_labels = payload.calendar_labels or read_calendar_bhava_labels(authorization)
     months = build_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     not_favorable_months = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
+    calendar_by_month = combine_monthly_calendars(months, not_favorable_months)
     return {
         "year": payload.year,
         "months": months,
         "notFavorableMonths": not_favorable_months,
         "calendarByMonth": [
             {
-                "month": favorable_month["month"],
+                **month_data,
                 "favorable": {
                     "allMonth": favorable_month["allMonth"],
                     "allMonthLabels": favorable_month["allMonthLabels"],
@@ -152,7 +155,7 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
                     "partialWindows": not_favorable_month["partialWindows"],
                 },
             }
-            for favorable_month, not_favorable_month in zip(months, not_favorable_months)
+            for month_data, favorable_month, not_favorable_month in zip(calendar_by_month, months, not_favorable_months)
         ],
         "activeMonths": [
             month["month"] for month in months

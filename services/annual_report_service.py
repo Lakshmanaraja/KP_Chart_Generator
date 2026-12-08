@@ -440,6 +440,66 @@ def build_not_favorable_calendar(
     return build_favorable_calendar(year, shifted_rows, local_time, bhava_labels)
 
 
+def combine_monthly_calendars(
+    favorable_months: list[dict[str, object]],
+    not_favorable_months: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Merge favorable and not-favorable windows into one topic list per month."""
+    combined = []
+    for favorable_month, not_favorable_month in zip(favorable_months, not_favorable_months):
+        topics: dict[str, dict[str, object]] = {}
+
+        def normalized_label(label: str) -> str:
+            return re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().casefold()).strip()
+
+        def add(label_value: object, timing: str, window_type: str, polarity: str) -> None:
+            label = " ".join(str(label_value).split())
+            if not label or not 1 <= len(label.split()) <= 5 or re.search(r"\b\d+\b", label):
+                return
+            key = normalized_label(label)
+            if not key:
+                return
+            canonical = next((
+                existing_key for existing_key, topic in topics.items()
+                if existing_key == key or SequenceMatcher(None, existing_key, key).ratio() >= 0.88
+            ), key)
+            topic = topics.setdefault(canonical, {"label": label, "polarities": set(), "dates": [], "seen": set()})
+            topic["polarities"].add(polarity)
+            date_key = (timing, window_type, polarity)
+            if date_key not in topic["seen"]:
+                topic["dates"].append({"type": window_type, "dateLabel": timing, "polarity": polarity})
+                topic["seen"].add(date_key)
+
+        for month_data, polarity in ((favorable_month, "favorable"), (not_favorable_month, "unfavorable")):
+            all_labels = month_data.get("allMonthLabels")
+            if not isinstance(all_labels, list):
+                all_labels = [month_data.get("allMonth")] if month_data.get("allMonth") else []
+            for label in all_labels:
+                add(label, "All month", "all", polarity)
+            for window in month_data.get("partialWindows") or []:
+                labels = window.get("labels")
+                if not isinstance(labels, list):
+                    labels = [window.get("label", "")]
+                for label in labels:
+                    add(label, str(window.get("dateLabel", "")), str(window.get("type", "range")), polarity)
+
+        month_topics = []
+        for topic in topics.values():
+            polarities = topic["polarities"]
+            topic["status"] = "mixed" if len(polarities) > 1 else next(iter(polarities))
+            topic["dates"].sort(key=lambda item: (
+                0 if item["type"] == "all" else int(re.search(r"\d+", item["dateLabel"]).group()) if re.search(r"\d+", item["dateLabel"]) else 0,
+                {"until": 0, "range": 1, "from": 2, "all": -1}.get(item["type"], 3),
+                item["polarity"],
+            ))
+            topic.pop("polarities", None)
+            topic.pop("seen", None)
+            month_topics.append(topic)
+        month_topics.sort(key=lambda topic: normalized_label(str(topic["label"])))
+        combined.append({"month": favorable_month.get("month"), "topics": month_topics})
+    return combined
+
+
 def calculate_annual_transits(
     saved: dict, year: int
 ) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:

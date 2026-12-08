@@ -24,70 +24,77 @@ SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fon
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
-DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#475569"))
+DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
 THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=8.2, leading=10, textColor=INK)
+STATUS_STYLES = {
+    "favorable": (colors.HexColor("#1D4ED8"), colors.HexColor("#EFF6FF"), colors.HexColor("#BFDBFE"), "Favorable"),
+    "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
+    "mixed": (colors.HexColor("#5B21B6"), colors.HexColor("#F5F3FF"), colors.HexColor("#DDD6FE"), "Mixed"),
+}
 
 
-def _calendar_theme_rows(item: dict[str, object], width: float) -> list[Table]:
-    themes: dict[str, dict[str, object]] = {}
-
-    def add_theme(label: object, timing: str, kind: str) -> None:
-        text = " ".join(str(label).split())
-        if not text:
-            return
-        key = text.casefold()
-        entry = themes.setdefault(key, {"label": text, "dates": [], "seen": set()})
-        seen = entry["seen"]
-        date_key = (timing, kind)
-        if date_key not in seen:
-            entry["dates"].append((timing, kind))
-            seen.add(date_key)
-
-    all_month_labels = item.get("allMonthLabels")
-    if not isinstance(all_month_labels, list):
-        all_month_labels = [item.get("allMonth")] if item.get("allMonth") else []
-    for label in all_month_labels:
-        add_theme(label, "All month", "all")
-
-    for window in item.get("partialWindows") or []:
-        labels = window.get("labels")
-        if not isinstance(labels, list):
-            labels = [window.get("label", "")]
-        timing = str(window.get("dateLabel", "")).strip()
-        kind = str(window.get("type", ""))
-        for label in labels:
-            add_theme(label, timing, kind)
-
+def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
     rows = []
-    for entry in themes.values():
+    for topic in month.get("topics", []):
+        label = " ".join(str(topic.get("label", "")).split())
+        status = str(topic.get("status", ""))
+        if not label or status not in STATUS_STYLES:
+            continue
+        color, tint, border, status_label = STATUS_STYLES[status]
+        topic_style = ParagraphStyle(f"Annual topic {status}", parent=THEME, textColor=color)
+        status_style = ParagraphStyle(f"Annual status {status}", fontName="Helvetica-Bold", fontSize=6, leading=8, textColor=color, alignment=1)
+        status_badge = Table([[Paragraph(escape(status_label), status_style)]], style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), tint),
+            ("BOX", (0, 0), (-1, -1), 0.4, border),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 1),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+        ]))
+        header = Table([[Paragraph(escape(label), topic_style), status_badge]], colWidths=[width - 64, 64], style=TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+        ]))
         date_cells = []
-        for timing, kind in entry["dates"]:
-            style = DATE_UNTIL if kind == "until" else DATE_FROM
-            badge = Table([[Paragraph(escape(timing), style)]], style=TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EFF6FF") if kind != "until" else colors.HexColor("#F1F5F9")),
+        mixed = status == "mixed"
+        for timing in topic.get("dates", []):
+            date_label = str(timing.get("dateLabel", "")).strip()
+            polarity = str(timing.get("polarity", ""))
+            kind = str(timing.get("type", ""))
+            display = date_label
+            if mixed:
+                display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
+            date_style = DATE_UNTIL if kind == "until" else DATE_FROM
+            pill_tint = colors.HexColor("#F1F5F9") if kind == "until" else PALE_BLUE
+            badge = Table([[Paragraph(escape(display), date_style)]], style=TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), pill_tint),
+                ("BOX", (0, 0), (-1, -1), 0.35, border),
                 ("LEFTPADDING", (0, 0), (-1, -1), 3),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-                ("TOPPADDING", (0, 0), (-1, -1), 1.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
             ]))
             date_cells.append(badge)
         date_rows = []
+        date_column_width = (width - 8) / 2
         for offset in range(0, len(date_cells), 2):
             pair = date_cells[offset:offset + 2]
             if len(pair) == 1:
                 pair.append("")
             date_rows.append(pair)
-        date_grid = Table(date_rows or [[""]], colWidths=[(width - 86) / 2] * 2, hAlign="RIGHT", style=TableStyle([
+        date_grid = Table(date_rows, colWidths=[date_column_width, date_column_width], hAlign="LEFT", style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 2),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
             ("TOPPADDING", (0, 0), (-1, -1), 1),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-        ]))
-        rows.append(Table([[Paragraph(escape(str(entry["label"])), THEME), date_grid]], colWidths=[86, width - 86], hAlign="LEFT", style=TableStyle([
+        ])) if date_rows else Paragraph("", SMALL)
+        rows.append(Table([[header], [date_grid]], colWidths=[width], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 0), (-1, -1), 0.35, colors.HexColor("#CBD5E1")),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.35, RULE),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
             ("TOPPADDING", (0, 0), (-1, -1), 3),
@@ -96,17 +103,42 @@ def _calendar_theme_rows(item: dict[str, object], width: float) -> list[Table]:
     return rows
 
 
-def _month_card(favorable: dict[str, object], not_favorable: dict[str, object]) -> Table:
-    month_name = str(favorable.get("month", ""))
+def _calendar_legend() -> Table:
+    swatches = []
+    for status in ("favorable", "unfavorable", "mixed"):
+        color, tint, border, label = STATUS_STYLES[status]
+        style = ParagraphStyle(f"Annual legend {status}", fontName="Helvetica-Bold", fontSize=6.5, leading=8, textColor=color, alignment=1)
+        swatches.append(Table([[Paragraph(escape(label), style)]], style=TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), tint),
+            ("BOX", (0, 0), (-1, -1), 0.4, border),
+            ("LEFTPADDING", (0, 0), (-1, -1), 4),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ])))
+    status_row = Table([swatches], colWidths=[WIDTH / 3] * 3, style=TableStyle([
+        ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 1),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+    ]))
+    dates = Paragraph('<font color="#1D4ED8"><b>From</b></font> = starts · <font color="#0F172A"><b>Until</b></font> = ends · Mixed dates show Fav / Unfav', SMALL)
+    return Table([[status_row], [dates]], colWidths=[WIDTH], style=TableStyle([
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+
+
+def _month_card(month: dict[str, object]) -> Table:
+    month_name = str(month.get("month", ""))
     card_width = WIDTH
     inner_width = card_width - 18
     content = [Paragraph(escape(month_name), MONTH)]
-    content.append(Paragraph("Favorable period", SECTION))
-    favorable_rows = _calendar_theme_rows(favorable, inner_width)
-    content.extend(favorable_rows or [Paragraph("No favorable windows", SMALL)])
-    content.append(Paragraph("Not favorable period", SECTION))
-    not_favorable_rows = _calendar_theme_rows(not_favorable, inner_width)
-    content.extend(not_favorable_rows or [Paragraph("No not-favorable windows", SMALL)])
+    topic_rows = _calendar_topic_rows(month, inner_width)
+    content.extend(topic_rows or [Paragraph("No labeled periods this month", SMALL)])
     return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
         ("NOSPLIT", (0, 0), (-1, -1)),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
@@ -120,11 +152,9 @@ def _month_card(favorable: dict[str, object], not_favorable: dict[str, object]) 
     ]))
 
 
-def _calendar_table(
-    year: int, favorable_months: list[dict[str, object]], not_favorable_months: list[dict[str, object]],
-) -> LongTable:
+def _calendar_table(year: int, calendar_by_month: list[dict[str, object]]) -> LongTable:
     del year  # Month length is intentionally omitted in the mobile card layout.
-    rows = [[_month_card(favorable, not_favorable)] for favorable, not_favorable in zip(favorable_months, not_favorable_months)]
+    rows = [[_month_card(month)] for month in calendar_by_month]
     return LongTable(rows, colWidths=[WIDTH], repeatRows=0, hAlign="LEFT", style=TableStyle([
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
@@ -162,8 +192,7 @@ def render_annual_report_mobile(
     dba_rows: list[tuple[int, str, str, str, float, float]],
     dba_cuspal_bhavas: dict[int, list[Interval]],
     local_time: Callable[[float], object],
-    monthly_calendar: list[dict[str, object]],
-    not_favorable_calendar: list[dict[str, object]],
+    calendar_by_month: list[dict[str, object]],
 ) -> bytes:
     title = f"Annual Prediction Report - {year}"
     buffer = BytesIO()
@@ -174,8 +203,8 @@ def render_annual_report_mobile(
     story = [
         Paragraph(str(year), TITLE),
         Paragraph(f"{escape(name)} · {year} · Local dates", SUBTITLE),
-        Paragraph("Each month lists favorable periods first, followed by not-favorable periods. Not-favorable periods use the previous bhava; bhava 1 wraps to bhava 12.", SUBTITLE),
-        _calendar_table(year, monthly_calendar, not_favorable_calendar),
+        _calendar_legend(),
+        _calendar_table(year, calendar_by_month),
         PageBreak(),
         Paragraph("Planetary Transits by Bhava", TITLE),
         Paragraph("Transit dates are shown in the saved chart’s local time.", SUBTITLE),
