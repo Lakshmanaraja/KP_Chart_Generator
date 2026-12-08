@@ -1,16 +1,16 @@
 """Render the annual transit table and topic periods as a paginated PDF."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import CondPageBreak, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.platypus import CondPageBreak, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.annual_report_service import Interval, favorable_only_periods
+from services.annual_report_service import Interval, favorable_only_periods, merge_periods
 
 INK = colors.HexColor("#1C2940")
 ACCENT = colors.HexColor("#276B68")
@@ -29,6 +29,9 @@ SUBHEADING = ParagraphStyle(
     textColor=ACCENT, spaceBefore=12, spaceAfter=5,
 )
 BODY = ParagraphStyle("Annual body", fontSize=11, leading=16, textColor=INK, spaceAfter=10)
+CALENDAR_HEADING = ParagraphStyle("Calendar heading", fontName="Helvetica-Bold", fontSize=10, leading=13, textColor=colors.HexColor("#1D4ED8"), spaceAfter=4)
+CALENDAR_ENTRY = ParagraphStyle("Calendar entry", fontName="Helvetica", fontSize=8.5, leading=11, textColor=colors.HexColor("#0F172A"), spaceAfter=3)
+CALENDAR_NOTE = ParagraphStyle("Calendar note", fontName="Helvetica", fontSize=9, leading=13, textColor=colors.HexColor("#111827"), spaceAfter=9)
 
 TOPICS = (
     ("Relationship with spouse", "Spouse outlook", "These periods describe the astrological outlook for your relationship with your spouse.", (
@@ -58,6 +61,99 @@ FAVORABLE_BHAVAS = frozenset(
     for _, favorable, _ in indicators
     for bhava in favorable
 )
+CALENDAR_LABELS = {
+    "Spouse outlook": "Warm partnership",
+    "Job outlook": "Steady career momentum",
+    "Business outlook": "Business growth",
+    "Local travel outlook": "Smooth short travel",
+    "Long distance travel outlook": "Smooth long travel",
+    "Property outlook": "Home planning progress",
+    "Children outlook": "Warm family harmony",
+    "Health outlook": "Supportive wellbeing",
+}
+
+
+def _month_window_prefix(start: datetime, end_exclusive: datetime, month_start: datetime, month_end: datetime) -> str:
+    if start <= month_start and end_exclusive >= month_end:
+        return "Full month"
+    last_active = (end_exclusive - timedelta(microseconds=1)).date()
+    starts_mid_month = start > month_start
+    ends_mid_month = end_exclusive < month_end
+    month_abbr = month_start.strftime("%b")
+    if starts_mid_month and ends_mid_month and start.month == last_active.month:
+        return f"{start.day}-{last_active.day} {month_abbr}"
+    if starts_mid_month:
+        return f"From {start.day} {month_abbr}"
+    if ends_mid_month:
+        return f"Until {last_active.day} {month_abbr}"
+    return "Full month"
+
+
+def _month_calendar(
+    year: int, transit_rows: list[tuple[int, str, float, float]], local_time: Callable[[float], datetime],
+) -> dict[int, list[str]]:
+    windows: dict[int, list[tuple[datetime, str]]] = {month: [] for month in range(1, 13)}
+    for _, table_label, _, indicators in TOPICS:
+        for subheading, favorable, _ in indicators:
+            section_label = f"{subheading} outlook" if subheading else table_label
+            label = CALENDAR_LABELS[section_label]
+            periods = merge_periods(
+                (start, end) for house, _, start, end in transit_rows if house in favorable
+            )
+            for period_start, period_end in periods:
+                local_start = local_time(period_start).replace(tzinfo=None)
+                local_end = local_time(period_end).replace(tzinfo=None)
+                for month in range(1, 13):
+                    month_start = datetime(year, month, 1)
+                    month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+                    if local_start >= month_end or local_end <= month_start:
+                        continue
+                    start = max(local_start, month_start)
+                    end_exclusive = min(local_end, month_end)
+                    prefix = _month_window_prefix(start, end_exclusive, month_start, month_end)
+                    windows[month].append((start, f"{prefix} · {label}"))
+    return {
+        month: [line for _, line in sorted(entries, key=lambda item: (item[0], item[1]))]
+        for month, entries in windows.items()
+    }
+
+
+def _month_card(month: int, month_name: str, entries: list[str], width: float) -> Table:
+    content = [Paragraph(f'<a name="month-{month}"/>{escape(month_name)}', CALENDAR_HEADING)]
+    content.extend(Paragraph(escape(entry), CALENDAR_ENTRY) for entry in entries)
+    if not entries:
+        content.append(Paragraph("No favorable windows", CALENDAR_ENTRY))
+    return Table([[content]], colWidths=[width], style=TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EFF6FF")),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+
+
+def _month_grid(months: list[int], windows: dict[int, list[str]]) -> Table:
+    width = TABLE_WIDTH / 3
+    month_names = (
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+    rows = []
+    for offset in range(0, len(months), 3):
+        row = [
+            _month_card(month, month_names[month - 1], windows[month], width - 8)
+            for month in months[offset:offset + 3]
+        ]
+        rows.append(row)
+    return Table(rows, colWidths=[width] * 3, hAlign="LEFT", style=TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
 
 
 def _date_table(label: str, rows: list[tuple[str, str, str]]) -> LongTable:
@@ -155,7 +251,29 @@ def render_annual_report(
         story.append(_date_table("Bhava", dba_cuspal_table_rows))
     else:
         story.append(Paragraph("No qualifying Bhukthi, Antara or Sukshama periods matched a natal cuspal interlink in this year.", BODY))
-    story.append(PageBreak())
+
+    month_windows = _month_calendar(year, transit_rows, local_time)
+    active_months = [
+        (month, datetime(year, month, 1).strftime("%b"))
+        for month, entries in month_windows.items()
+        if entries
+    ]
+    active_month_text = " · ".join(
+        f'<link href="#month-{month}"><font color="#1D4ED8"><u>{abbreviation}</u></font></link>'
+        for month, abbreviation in active_months
+    ) or "None"
+    story.extend([
+        PageBreak(),
+        Paragraph("Favorable periods calendar", HEADING),
+        Paragraph(f"Active months only: {active_month_text}", CALENDAR_NOTE),
+        Paragraph(
+            "Each card lists favorable windows by month. Date markers show when a window starts or ends "
+            "within the month; end dates reflect the final active local day.",
+            CALENDAR_NOTE,
+        ),
+        _month_grid(list(range(1, 13)), month_windows),
+        PageBreak(),
+    ])
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]
         for subheading, favorable, challenging in indicators:
