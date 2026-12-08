@@ -294,15 +294,24 @@ def render_annual_report_mobile(
         buffer, pagesize=PAGE_SIZE, title=title,
         leftMargin=MARGIN_X, rightMargin=MARGIN_X, topMargin=33, bottomMargin=27,
     )
-    story = [
-        Paragraph(str(year), TITLE),
-        Paragraph(f"{escape(name)} · {year} · Local dates", SUBTITLE),
-        _calendar_legend(),
-        _calendar_table(year, calendar_by_month),
+    story = []
+    for index, month in enumerate(calendar_by_month):
+        if index:
+            story.append(PageBreak())
+        month_name = str(month.get("month", ""))
+        story.append(Paragraph(f"{escape(month_name)} {year}", TITLE))
+        if index == 0:
+            story.extend([
+                Paragraph(f"{escape(name)} · Annual Prediction Calendar · Local dates", SUBTITLE),
+                _calendar_legend(),
+            ])
+        topic_rows = _calendar_topic_rows(month, WIDTH - 18)
+        story.extend(topic_rows or [Paragraph("No calendar entries this month.", SMALL)])
+    story.extend([
         PageBreak(),
         Paragraph("Planetary Transits by Bhava", TITLE),
         Paragraph("Transit dates are shown in the saved chart’s local time.", SUBTITLE),
-    ]
+    ])
     transit_details = [
         f"<b>Bhava {house} · {escape(planet)}</b><br/>{_stamp(local_time, start)}  →  {_stamp(local_time, end)}"
         for house, planet, start, end in transit_rows
