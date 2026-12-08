@@ -157,7 +157,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         linked = entry.get("cuspalLink") or []
                         linked_text = ", ".join(str(value) for value in linked)
                         if linked_text:
-                            chain += f" · Link {escape(linked_text)}"
+                            chain += f" · Link Bhava {escape(linked_text)}"
                     polarity = str(entry.get("polarity", ""))
                     date_label = escape(str(entry.get("dateLabel", "")))
                     date_color = "#1D4ED8" if entry.get("type") == "from" else "#0F172A"

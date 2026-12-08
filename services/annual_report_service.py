@@ -636,6 +636,37 @@ def _dedupe_sort_dba_entries(entries: list[dict[str, object]]) -> list[dict[str,
     ))
 
 
+def _resolve_cuspal_entry_levels(
+    entries_by_bhava: dict[int, list[dict[str, object]]],
+) -> dict[int, list[dict[str, object]]]:
+    """Prefer the deepest active DBA lord linked to each cuspal bhava."""
+    resolved: dict[int, list[dict[str, object]]] = {}
+    level_depth = {"Dasa": 1, "Bhukthi": 2, "Antara": 3, "Sukshama": 4}
+    minimum_days = MIN_DBA_PERIOD_DAYS
+    for bhava, entries in entries_by_bhava.items():
+        boundaries = sorted({float(entry[key]) for entry in entries for key in ("start", "end")})
+        selected: list[dict[str, object]] = []
+        for start, end in zip(boundaries, boundaries[1:]):
+            if end - start < minimum_days:
+                continue
+            midpoint = (start + end) / 2
+            active = [entry for entry in entries if float(entry["start"]) <= midpoint < float(entry["end"])]
+            if not active:
+                continue
+            winner = max(active, key=lambda entry: level_depth.get(str(entry.get("periodLevel")), 0))
+            row = {**winner, "start": start, "end": end}
+            identity = tuple((key, repr(value)) for key, value in sorted(row.items()) if key not in {"start", "end"})
+            if selected:
+                previous = selected[-1]
+                previous_identity = tuple((key, repr(value)) for key, value in sorted(previous.items()) if key not in {"start", "end"})
+                if previous_identity == identity and abs(float(previous["end"]) - start) < 1e-8:
+                    previous["end"] = end
+                    continue
+            selected.append(row)
+        resolved[bhava] = selected
+    return resolved
+
+
 def _dedupe_sort_calendar_timings(timings: list[dict[str, str]]) -> list[dict[str, str]]:
     unique = {(item["type"], item["dateLabel"], item["polarity"]): item for item in timings}
     return sorted(unique.values(), key=lambda item: (
@@ -782,13 +813,33 @@ def calculate_annual_transits(
         for interlinked_bhava in cuspal_links:
             dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))
             dba_cuspal_details[interlinked_bhava].append({
-                **detail,
-                "cuspalLink": cuspal_links,
+                **{key: value for key, value in detail.items() if key in {
+                    "dasa", "bhukthi", "antara", "sukshama", "periodLevel", "planet", "start", "end",
+                }},
+                "cuspalLink": [interlinked_bhava],
                 "linkedBhava": interlinked_bhava,
             })
 
     try:
         for mahadasha in compute_major_dasha(birth_datetime, moon_longitude):
+            dasa_start = max(mahadasha["start"], year_start)
+            dasa_end = min(mahadasha["end"], year_end)
+            if dasa_end > dasa_start and dasa_end - dasa_start >= timedelta(days=MIN_DBA_PERIOD_DAYS):
+                dasa_jd_start, dasa_jd_end = local_julian(dasa_start), local_julian(dasa_end)
+                for interlinked_bhava in natal_cuspal_interlinks.get(mahadasha["planet"], []):
+                    dba_cuspal_bhavas[interlinked_bhava].append((dasa_jd_start, dasa_jd_end))
+                    dba_cuspal_details[interlinked_bhava].append({
+                        "dasa": mahadasha["planet"],
+                        "bhukthi": None,
+                        "antara": None,
+                        "sukshama": None,
+                        "periodLevel": "Dasa",
+                        "planet": mahadasha["planet"],
+                        "start": dasa_jd_start,
+                        "end": dasa_jd_end,
+                        "cuspalLink": [interlinked_bhava],
+                        "linkedBhava": interlinked_bhava,
+                    })
             for bhukti in calculate_bhuktis(mahadasha["planet"], mahadasha["start"], mahadasha["end"]):
                 if bhukti["start"] < year_end and bhukti["end"] > year_start:
                     add_dba_period(
@@ -811,6 +862,8 @@ def calculate_annual_transits(
                             )
     except (ValueError, TypeError, OverflowError, KeyError):
         raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi, Antara and Sukshama periods") from None
+
+    dba_cuspal_details = _resolve_cuspal_entry_levels(dba_cuspal_details)
 
     minimum_duration = MIN_PERIOD_DAYS
     return saved.get("name") or "", {
