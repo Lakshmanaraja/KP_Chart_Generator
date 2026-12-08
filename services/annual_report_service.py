@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from difflib import SequenceMatcher
 from itertools import groupby
 import math
+import logging
 import os
 import re
 import unicodedata
@@ -32,6 +33,7 @@ JULIAN_TOLERANCE = 1e-9
 MIN_PERIOD_DAYS = 15
 MIN_DBA_PERIOD_DAYS = 15
 LONG_STAY_TRANSIT_PLANETS = frozenset({"Jupiter", "Saturn", "Rahu", "Ketu"})
+logger = logging.getLogger(__name__)
 
 ANNUAL_TOPICS = (
     ("Relationship with spouse", "Spouse outlook", "These periods describe the astrological outlook for your relationship with your spouse.", (
@@ -406,9 +408,11 @@ def build_favorable_calendar(
 def calculate_annual_transits(
     saved: dict, year: int
 ) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
+    stage = "saved birth date and time"
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
         birth_time = _saved_birth_time(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
+        stage = "saved birth location and timezone"
         lat, lon = float(saved["latitude"]), float(saved["longitude"])
         if not (-90 < lat < 90 and -180 <= lon <= 180):
             raise ValueError("Invalid coordinates")
@@ -417,13 +421,16 @@ def calculate_annual_transits(
             raise ValueError("Invalid timezone offset")
         zone = timezone(timedelta(hours=offset))
         ayanamsa = saved.get("ayanamsa") or "Lahiri"
+        stage = "natal chart calculation"
         chart = compute_kp_json(
             birth_date.isoformat(), birth_time.isoformat(timespec="seconds"),
             lat, lon, offset, ayanamsa,
         )
+        stage = "natal cusp validation"
         cusps = sorted((house["full_degree"] % 360, house["house_id"]) for house in chart["houses"])
         if len(cusps) != 12 or len({angle for angle, _ in cusps}) != 12:
             raise ValueError("Unavailable cusps")
+        stage = "natal planet-link calculation"
         moon = next(planet for planet in chart["planets"] if planet.get("planet_name") == "Moon")
         moon_longitude = float(moon["full_degree"])
         summary = calculate_planet_summary(
@@ -447,8 +454,15 @@ def calculate_annual_transits(
             } - ({int(row["location"])} if row.get("location") is not None else set()))
             for row in summary["rows"]
         }
-    except (KeyError, ValueError, TypeError, AttributeError, OverflowError, swe.Error):
-        raise HTTPException(422, "The saved chart needs valid birth details and all 12 natal cusps") from None
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError, swe.Error) as exc:
+        logger.warning(
+            "Annual report calculation failed during %s (%s)", stage, type(exc).__name__,
+            exc_info=True,
+        )
+        raise HTTPException(
+            422,
+            f"Annual report could not complete {stage}. Check the saved birth details and try again.",
+        ) from None
 
     local_start = datetime(year, 1, 1, tzinfo=zone)
     utc_start = local_start.astimezone(timezone.utc)
