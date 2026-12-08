@@ -349,7 +349,7 @@ def build_favorable_calendar(
     local_time: Callable[[float], datetime],
     bhava_labels: dict[int, str] | None = None,
 ) -> list[dict[str, object]]:
-    """Build the shared API/PDF calendar payload from favorable transit periods."""
+    """Build the shared API/PDF calendar payload from every labeled transit bhava."""
     labels = dict(DEFAULT_CALENDAR_BHAVA_LABELS)
     if bhava_labels:
         labels.update({
@@ -360,29 +360,33 @@ def build_favorable_calendar(
             and not re.search(r"\b\d+\b", label)
         })
     draft = {month: {"all_month": [], "partial": {}} for month in range(1, 13)}
-    for _, _, _, indicators in ANNUAL_TOPICS:
-        for _, favorable, _ in indicators:
-            for house in favorable:
-                label = labels.get(house, DEFAULT_CALENDAR_BHAVA_LABELS[house])
-                periods = merge_periods(
-                    (start, end) for row_house, _, start, end in transit_rows if row_house == house
-                )
-                for period_start, period_end in periods:
-                    local_start = local_time(period_start).replace(tzinfo=None)
-                    local_end = local_time(period_end).replace(tzinfo=None)
-                    for month in range(1, 13):
-                        month_start = datetime(year, month, 1)
-                        month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-                        if local_start >= month_end or local_end <= month_start:
-                            continue
-                        start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
-                        date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
-                        if date_label is None:
-                            draft[month]["all_month"].append(label)
-                        else:
-                            window_type, formatted_date = date_label
-                            key = (window_type, formatted_date)
-                            draft[month]["partial"].setdefault(key, []).append(label)
+    # The annual calendar is a chart-wide transit summary, so include every
+    # bhava that has a configured label and an in-year transit. Topic-specific
+    # favorable rules still control the report sections, but must not hide
+    # labeled bhavas from this calendar.
+    for house in sorted({row_house for row_house, _, _, _ in transit_rows}):
+        label = labels.get(house, DEFAULT_CALENDAR_BHAVA_LABELS.get(house, ""))
+        if not label.strip():
+            continue
+        periods = merge_periods(
+            (start, end) for row_house, _, start, end in transit_rows if row_house == house
+        )
+        for period_start, period_end in periods:
+            local_start = local_time(period_start).replace(tzinfo=None)
+            local_end = local_time(period_end).replace(tzinfo=None)
+            for month in range(1, 13):
+                month_start = datetime(year, month, 1)
+                month_end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
+                if local_start >= month_end or local_end <= month_start:
+                    continue
+                start, end_exclusive = max(local_start, month_start), min(local_end, month_end)
+                date_label = _calendar_date_label(start, end_exclusive, month_start, month_end)
+                if date_label is None:
+                    draft[month]["all_month"].append(label)
+                else:
+                    window_type, formatted_date = date_label
+                    key = (window_type, formatted_date)
+                    draft[month]["partial"].setdefault(key, []).append(label)
 
     calendar = []
     for month, month_name in enumerate(MONTH_NAMES, start=1):
