@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import unicodedata
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 import requests
@@ -92,6 +93,20 @@ def _saved_timezone_offset(value: object) -> float:
             raise ValueError("Invalid timezone offset")
         return sign * (hours + minutes / 60)
     return float(text)
+
+
+def _saved_timezone(value: object, birth_date: date, birth_time: time):
+    """Resolve saved numeric offsets or IANA timezone IDs at the birth instant."""
+    try:
+        offset = _saved_timezone_offset(value)
+        return offset, timezone(timedelta(hours=offset))
+    except ValueError:
+        zone = ZoneInfo(str(value).strip())
+        local_birth = datetime.combine(birth_date, birth_time).replace(tzinfo=zone)
+        delta = local_birth.utcoffset()
+        if delta is None:
+            raise ValueError("Invalid saved timezone")
+        return delta.total_seconds() / 3600, zone
 
 
 def _saved_birth_time(value: object) -> time:
@@ -412,14 +427,14 @@ def calculate_annual_transits(
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
         birth_time = _saved_birth_time(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
-        stage = "saved birth location and timezone"
+        stage = "saved birth coordinates"
         lat, lon = float(saved["latitude"]), float(saved["longitude"])
         if not (-90 < lat < 90 and -180 <= lon <= 180):
             raise ValueError("Invalid coordinates")
-        offset = _saved_timezone_offset(saved["timezone"])
+        stage = "saved birth timezone"
+        offset, zone = _saved_timezone(saved["timezone"], birth_date, birth_time)
         if not math.isfinite(offset) or not -12 <= offset <= 14:
             raise ValueError("Invalid timezone offset")
-        zone = timezone(timedelta(hours=offset))
         ayanamsa = saved.get("ayanamsa") or "Lahiri"
         stage = "natal chart calculation"
         chart = compute_kp_json(
@@ -465,10 +480,13 @@ def calculate_annual_transits(
         ) from None
 
     local_start = datetime(year, 1, 1, tzinfo=zone)
+    local_end = datetime(year + 1, 1, 1, tzinfo=zone)
     utc_start = local_start.astimezone(timezone.utc)
+    utc_end = local_end.astimezone(timezone.utc)
     start = to_julian_day(utc_start.year, utc_start.month, utc_start.day,
                           utc_start.hour, utc_start.minute, utc_start.second)
-    end = start + (date(year + 1, 1, 1) - local_start.date()).days
+    end = to_julian_day(utc_end.year, utc_end.month, utc_end.day,
+                        utc_end.hour, utc_end.minute, utc_end.second)
     angles = [angle for angle, _ in cusps]
     bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
     planets_by_bhava: dict[int, dict[str, list[Interval]]] = {number: {} for number in range(1, 13)}
@@ -489,7 +507,8 @@ def calculate_annual_transits(
         raise HTTPException(503, "Planetary transit calculations are temporarily unavailable") from None
 
     def local_time(jd: float) -> datetime:
-        return local_start + timedelta(seconds=round((jd - start) * 86400))
+        utc_seconds = (jd - 2440587.5) * 86400
+        return datetime.fromtimestamp(utc_seconds, timezone.utc).astimezone(zone)
 
     transit_rows = transit_rows_by_bhava(planets_by_bhava)
 
