@@ -23,6 +23,7 @@ TITLE = ParagraphStyle("Annual mobile title", fontName="Helvetica-Bold", fontSiz
 SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=7.5, leading=9, textColor=MUTED, spaceAfter=7)
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
+DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=5.5, leading=6.7, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=BLUE, spaceAfter=5)
 DATE_FROM = ParagraphStyle("Annual mobile from date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=BLUE)
 DATE_UNTIL = ParagraphStyle("Annual mobile until date", fontName="Helvetica-Bold", fontSize=7, leading=9, textColor=colors.HexColor("#0F172A"))
@@ -123,8 +124,14 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("DBA Location", "dbaLocation"),
             ("DBA Cuspal Link", "dbaCuspalLink"),
         ):
+            if key == "transit":
+                entries = []
+                source_timings = topic.get("transit", topic.get("dates", []))
+            else:
+                entries = topic.get("dbaLocationEntries" if key == "dbaLocation" else "dbaCuspalLinkEntries", [])
+                source_timings = []
             timings = []
-            for timing in topic.get(key, topic.get("dates", []) if key == "transit" else []):
+            for timing in source_timings:
                 date_label = str(timing.get("dateLabel", "")).strip()
                 polarity = str(timing.get("polarity", ""))
                 kind = str(timing.get("type", ""))
@@ -132,12 +139,43 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 if mixed:
                     display += " · " + ("Fav" if polarity == "favorable" else "Unfav")
                 timings.append({"text": display, "type": kind})
-            if not timings:
+            if key == "transit" and not timings or key != "transit" and not entries:
                 continue
             caption_style = ParagraphStyle("Annual source caption", fontName="Helvetica-Bold", fontSize=5.5, leading=7, textColor=colors.HexColor("#64748B"))
+            if key == "transit":
+                detail_content = TimingPills(timings, max(1, width - 60))
+            else:
+                detail_rows = []
+                for entry in entries:
+                    chain_parts = []
+                    for field, label_text in (("dasa", "Dasa"), ("bhukthi", "Bhukthi"), ("antara", "Antara"), ("sukshama", "Sukshama")):
+                        lord = entry.get(field)
+                        if lord:
+                            chain_parts.append(f"{label_text} {escape(str(lord))}")
+                    chain = " · ".join(chain_parts)
+                    if key == "dbaCuspalLink":
+                        linked = entry.get("cuspalLink") or []
+                        linked_text = ", ".join(str(value) for value in linked)
+                        if linked_text:
+                            chain += f" · Link {escape(linked_text)}"
+                    polarity = str(entry.get("polarity", ""))
+                    date_label = escape(str(entry.get("dateLabel", "")))
+                    date_color = "#1D4ED8" if entry.get("type") == "from" else "#0F172A"
+                    polarity_text = " · Fav" if polarity == "favorable" else " · Unfav"
+                    if mixed:
+                        date_label += polarity_text
+                    detail_rows.append([Paragraph(
+                        f"{chain}<br/><font color=\"{date_color}\"><b>{date_label}</b></font>", DBA_ENTRY,
+                    )])
+                detail_content = Table(detail_rows, colWidths=[width - 60], style=TableStyle([
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                ]))
             source = Table([[
                 Paragraph(escape(caption), caption_style),
-                TimingPills(timings, max(1, width - 60)),
+                detail_content,
             ]], colWidths=[60, width - 60], style=TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 0),

@@ -549,6 +549,7 @@ def add_dba_calendar_periods(
     dba_bhavas: dict[int, list[Interval]],
     dba_cuspal_bhavas: dict[int, list[Interval]],
     local_time: Callable[[float], datetime],
+    dba_details: dict[str, dict[int, list[dict[str, object]]]] | None = None,
 ) -> list[dict[str, object]]:
     """Attach location and cuspal periods to each labeled bhava topic by month."""
     for month in calendar_by_month:
@@ -567,11 +568,72 @@ def add_dba_calendar_periods(
             topic["transit"] = topic.get("dates", [])
             topic["dbaLocation"] = _dedupe_sort_calendar_timings(location)
             topic["dbaCuspalLink"] = _dedupe_sort_calendar_timings(cuspal)
+            details = dba_details or {}
+            topic["dbaLocationEntries"] = _calendar_dba_entries(
+                year, month_number, details.get("location", {}).get(house, []),
+                local_time, "favorable",
+            ) + _calendar_dba_entries(
+                year, month_number, details.get("location", {}).get(previous_house, []),
+                local_time, "unfavorable",
+            )
+            topic["dbaCuspalLinkEntries"] = _calendar_dba_entries(
+                year, month_number, details.get("cuspal", {}).get(house, []),
+                local_time, "favorable",
+            ) + _calendar_dba_entries(
+                year, month_number, details.get("cuspal", {}).get(previous_house, []),
+                local_time, "unfavorable",
+            )
+            topic["dbaLocationEntries"] = _dedupe_sort_dba_entries(topic["dbaLocationEntries"])
+            topic["dbaCuspalLinkEntries"] = _dedupe_sort_dba_entries(topic["dbaCuspalLinkEntries"])
             polarities = {str(item["polarity"]) for item in topic.get("dates", [])}
             polarities.update(str(item["polarity"]) for item in topic["dbaLocation"])
             polarities.update(str(item["polarity"]) for item in topic["dbaCuspalLink"])
             topic["status"] = "mixed" if len(polarities) > 1 else (next(iter(polarities)) if polarities else "favorable")
     return calendar_by_month
+
+
+def _calendar_dba_entries(
+    year: int,
+    month_number: int,
+    entries: list[dict[str, object]],
+    local_time: Callable[[float], datetime],
+    polarity: str,
+) -> list[dict[str, object]]:
+    month_start = datetime(year, month_number, 1)
+    month_end = datetime(year + 1, 1, 1) if month_number == 12 else datetime(year, month_number + 1, 1)
+    results = []
+    for entry in entries:
+        local_start = local_time(float(entry["start"])).replace(tzinfo=None)
+        local_end = local_time(float(entry["end"])).replace(tzinfo=None)
+        if local_start >= month_end or local_end <= month_start:
+            continue
+        date_label = _calendar_date_label(
+            max(local_start, month_start), min(local_end, month_end), month_start, month_end,
+        )
+        if date_label is None:
+            kind, timing = "all", "All month"
+        else:
+            kind, timing = date_label
+        results.append({
+            **{key: value for key, value in entry.items() if key not in {"start", "end"}},
+            "type": kind,
+            "dateLabel": timing,
+            "polarity": polarity,
+        })
+    return results
+
+
+def _dedupe_sort_dba_entries(entries: list[dict[str, object]]) -> list[dict[str, object]]:
+    unique = {}
+    for entry in entries:
+        key = tuple((key, repr(value)) for key, value in sorted(entry.items()))
+        unique[key] = entry
+    return sorted(unique.values(), key=lambda item: (
+        0 if item["type"] == "all" else int(re.search(r"\d+", str(item["dateLabel"])).group()) if re.search(r"\d+", str(item["dateLabel"])) else 0,
+        {"until": 0, "range": 1, "from": 2, "all": -1}.get(str(item["type"]), 3),
+        str(item["polarity"]), str(item.get("dasa", "")), str(item.get("bhukthi", "")),
+        str(item.get("antara", "")), str(item.get("sukshama", "")),
+    ))
 
 
 def _dedupe_sort_calendar_timings(timings: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -585,7 +647,7 @@ def _dedupe_sort_calendar_timings(timings: list[dict[str, str]]) -> list[dict[st
 
 def calculate_annual_transits(
     saved: dict, year: int
-) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
+) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime], dict[str, dict[int, list[dict[str, object]]]]]:
     stage = "saved birth date and time"
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
@@ -680,6 +742,8 @@ def calculate_annual_transits(
     dba_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
     dba_rows: list[tuple[int, str, str, str, float, float]] = []
     dba_cuspal_bhavas: dict[int, list[Interval]] = {number: [] for number in range(1, 13)}
+    dba_location_details: dict[int, list[dict[str, object]]] = {number: [] for number in range(1, 13)}
+    dba_cuspal_details: dict[int, list[dict[str, object]]] = {number: [] for number in range(1, 13)}
     birth_datetime = datetime.combine(birth_date, birth_time)
     year_start = datetime(year, 1, 1)
     year_end = datetime(year + 1, 1, 1)
@@ -689,7 +753,9 @@ def calculate_annual_transits(
         return to_julian_day(utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second)
 
     def add_dba_period(
-        level: str, planet: str, period_start: datetime, period_end: datetime, dasa_planet: str,
+        level: str, planet: str, period_start: datetime, period_end: datetime,
+        dasa_planet: str, bhukti_planet: str, antara_planet: str | None = None,
+        sukshama_planet: str | None = None,
     ) -> None:
         clipped_start = max(period_start, year_start)
         clipped_end = min(period_end, year_end)
@@ -698,27 +764,50 @@ def calculate_annual_transits(
             return
         jd_start, jd_end = local_julian(clipped_start), local_julian(clipped_end)
         house = natal_locations.get(planet)
+        detail = {
+            "dasa": dasa_planet,
+            "bhukthi": bhukti_planet,
+            "antara": antara_planet,
+            "sukshama": sukshama_planet,
+            "periodLevel": level,
+            "planet": planet,
+            "start": jd_start,
+            "end": jd_end,
+        }
         if house is not None:
             dba_bhavas[house].append((jd_start, jd_end))
             dba_rows.append((house, dasa_planet, level, planet, jd_start, jd_end))
-        for interlinked_bhava in natal_cuspal_interlinks.get(planet, []):
+            dba_location_details[house].append(detail)
+        cuspal_links = natal_cuspal_interlinks.get(planet, [])
+        for interlinked_bhava in cuspal_links:
             dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))
+            dba_cuspal_details[interlinked_bhava].append({
+                **detail,
+                "cuspalLink": cuspal_links,
+                "linkedBhava": interlinked_bhava,
+            })
 
     try:
         for mahadasha in compute_major_dasha(birth_datetime, moon_longitude):
             for bhukti in calculate_bhuktis(mahadasha["planet"], mahadasha["start"], mahadasha["end"]):
                 if bhukti["start"] < year_end and bhukti["end"] > year_start:
-                    add_dba_period("Bhukthi", bhukti["planet"], bhukti["start"], bhukti["end"], mahadasha["planet"])
+                    add_dba_period(
+                        "Bhukthi", bhukti["planet"], bhukti["start"], bhukti["end"],
+                        mahadasha["planet"], bhukti["planet"],
+                    )
                     for antara in calculate_antaras(bhukti["planet"], bhukti["start"], bhukti["end"]):
                         if antara["start"] >= year_end or antara["end"] <= year_start:
                             continue
-                        add_dba_period("Antara", antara["planet"], antara["start"], antara["end"], mahadasha["planet"])
+                        add_dba_period(
+                            "Antara", antara["planet"], antara["start"], antara["end"],
+                            mahadasha["planet"], bhukti["planet"], antara["planet"],
+                        )
                         for sukshma in calculate_pratyantaras(
                             antara["planet"], antara["start"], antara["end"],
                         ):
                             add_dba_period(
                                 "Sukshama", sukshma["planet"], sukshma["start"], sukshma["end"],
-                                mahadasha["planet"],
+                                mahadasha["planet"], bhukti["planet"], antara["planet"], sukshma["planet"],
                             )
     except (ValueError, TypeError, OverflowError, KeyError):
         raise HTTPException(422, "The saved chart could not produce valid Dasa, Bhukthi, Antara and Sukshama periods") from None
@@ -736,4 +825,7 @@ def calculate_annual_transits(
     }, dba_rows, {
         house: merge_periods(periods)
         for house, periods in dba_cuspal_bhavas.items()
-    }, local_time
+    }, local_time, {
+        "location": dba_location_details,
+        "cuspal": dba_cuspal_details,
+    }
