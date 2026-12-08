@@ -27,7 +27,7 @@ from utils.date_utils import to_julian_day
 
 CHART_COLUMNS = (
     "name,date_of_birth,time_of_birth,corrected_time_of_birth,"
-    "latitude,longitude,timezone,ayanamsa"
+    "latitude,longitude,timezone,ayanamsa,place_of_birth"
 )
 Interval = tuple[float, float]
 JULIAN_TOLERANCE = 1e-9
@@ -76,6 +76,44 @@ MONTH_NAMES = (
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 )
+
+
+def complete_saved_birth_location(saved: dict, authorization: str | None) -> dict:
+    """Resolve legacy missing location fields using the existing authenticated place APIs."""
+    result = dict(saved)
+    def valid(value, bound):
+        try:
+            return value is not None and str(value).strip() != "" and math.isfinite(float(value)) and abs(float(value)) <= bound
+        except (TypeError, ValueError):
+            return False
+    coordinates_missing = not (valid(result.get("latitude"), 90) and valid(result.get("longitude"), 180))
+    timezone_missing = not str(result.get("timezone") or "").strip() and result.get("timezone") != 0
+    if not coordinates_missing and not timezone_missing:
+        return result
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    headers = {"apikey": os.getenv("SUPABASE_ANON_KEY", ""), "Authorization": authorization or ""}
+    def invoke(name, payload):
+        response = requests.post(f"{base}/functions/v1/{name}", headers=headers, json=payload, timeout=20)
+        response.raise_for_status()
+        return response.json()
+    try:
+        if coordinates_missing:
+            place = str(result.get("place_of_birth") or "").strip()
+            if not place:
+                raise ValueError("Missing saved birthplace")
+            matches = invoke("places-autocomplete", {"query": place}).get("predictions", [])
+            if not matches:
+                raise ValueError("Birthplace not found")
+            location = invoke("places-autocomplete", {"placeId": matches[0]["place_id"]})["result"]["geometry"]["location"]
+            result["latitude"], result["longitude"] = location["lat"], location["lng"]
+        if timezone_missing:
+            zone = invoke("get-timezone", {"lat": float(result["latitude"]), "lng": float(result["longitude"])})
+            if not zone.get("timeZoneId") or zone["timeZoneId"] == "UTC":
+                raise ValueError("Birth timezone unavailable")
+            result["timezone"] = zone["timeZoneId"]
+    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(422, "The saved birthplace could not be resolved automatically. Check that its city and country are complete.") from None
+    return result
 
 
 def _saved_timezone_offset(value: object) -> float:
