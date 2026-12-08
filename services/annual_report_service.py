@@ -165,6 +165,16 @@ def topic_periods(
     return periods
 
 
+def favorable_only_periods(
+    bhavas: dict[int, list[Interval]], favorable: tuple[int, ...],
+) -> list[tuple[str, float, float]]:
+    """Return favorable bhava windows without challenging or mixed classifications."""
+    return [
+        ("Favorable", start, end)
+        for start, end in merge_periods(period for house in favorable for period in bhavas[house])
+    ]
+
+
 def calculate_annual_transits(
     saved: dict, year: int
 ) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:

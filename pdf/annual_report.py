@@ -10,7 +10,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import CondPageBreak, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
-from services.annual_report_service import Interval, topic_periods
+from services.annual_report_service import Interval, favorable_only_periods
 
 INK = colors.HexColor("#1C2940")
 ACCENT = colors.HexColor("#276B68")
@@ -51,6 +51,12 @@ TOPICS = (
     ("Health", "Health outlook", "These periods reflect astrological indicators for general wellbeing. Consult a clinician about symptoms or health concerns.", (
         ("", (5, 9), (6, 8)),
     )),
+)
+FAVORABLE_BHAVAS = frozenset(
+    bhava
+    for _, _, _, indicators in TOPICS
+    for _, favorable, _ in indicators
+    for bhava in favorable
 )
 
 
@@ -100,14 +106,15 @@ def render_annual_report(
         Paragraph(escape(name), BODY), PageBreak(),
         Paragraph("Planetary transits by bhava", HEADING),
         Paragraph(
-            f"Date ranges combine all planetary transits through each natal bhava. Planet names show which "
-            f"planet or planets are in that bhava during each range. "
+            f"Planet names show which planet or planets transit each bhava during the date range. "
+            f"Only bhavas favorable for at least one report topic are listed. "
             f"Times use the saved chart offset (UTC{offset[:3]}:{offset[3:]}).",
             BODY,
         ),
         _transit_table([
             (str(house), planets, format_time(start), format_time(end))
             for house, planets, start, end in transit_rows
+            if house in FAVORABLE_BHAVAS
         ]),
         PageBreak(),
         Paragraph("Bhukthi, Antara and Sukshama periods by bhava", HEADING),
@@ -121,6 +128,7 @@ def render_annual_report(
     dba_table_rows = [
         (str(house), dasa, f"{level} — {planet}", format_time(start), format_time(end))
         for house, dasa, level, planet, start, end in sorted(dba_rows, key=lambda row: (row[4], row[0], row[2], row[3]))
+        if house in FAVORABLE_BHAVAS
     ]
     if dba_table_rows:
         story.append(_dba_date_table(dba_table_rows))
@@ -140,6 +148,7 @@ def render_annual_report(
         (str(house), format_time(start), format_time(end))
         for house, periods in sorted(dba_cuspal_bhavas.items())
         for start, end in periods
+        if house in FAVORABLE_BHAVAS
     ]
     if dba_cuspal_table_rows:
         story.append(_date_table("Bhava", dba_cuspal_table_rows))
@@ -151,23 +160,26 @@ def render_annual_report(
         for subheading, favorable, challenging in indicators:
             if not opener and subheading:
                 opener.append(Paragraph(heading, HEADING))
-            if subheading:
-                opener.append(Paragraph(subheading, SUBHEADING))
-            rows = [
-                (label, format_time(start), format_time(end))
-                for label, start, end in topic_periods(bhavas, favorable, challenging)
-            ]
             label = f"{subheading} outlook" if subheading else table_label
-            empty = Paragraph("No periods match these bhava rules in the selected year.", BODY)
-            first_content = _date_table(label, rows[:1]) if rows else empty
+            transit_rows_for_topic = [
+                (str(house), planets, format_time(start), format_time(end))
+                for house, planets, start, end in transit_rows
+                if house in favorable
+            ]
+            empty = Paragraph("No favorable transit periods match these bhavas in the selected year.", BODY)
+            first_content = _transit_table(transit_rows_for_topic[:1]) if transit_rows_for_topic else empty
+            topic_heading = Paragraph(label, SUBHEADING)
             opener_height = sum(
                 item.wrap(TABLE_WIDTH, A4[1])[1] + item.getSpaceBefore() + item.getSpaceAfter()
-                for item in [*opener, first_content]
+                for item in [*opener, topic_heading, first_content]
             )
-            story.extend([CondPageBreak(opener_height), *opener, _date_table(label, rows) if rows else empty])
+            story.extend([
+                CondPageBreak(opener_height), *opener, topic_heading,
+                _transit_table(transit_rows_for_topic) if transit_rows_for_topic else empty,
+            ])
             dba_rows_for_topic = [
                 (status, format_time(start), format_time(end))
-                for status, start, end in topic_periods(dba_bhavas, favorable, challenging)
+                for status, start, end in favorable_only_periods(dba_bhavas, favorable)
             ]
             story.extend([
                 Paragraph("DBA outlook", SUBHEADING),
@@ -177,7 +189,7 @@ def render_annual_report(
             ])
             dba_cuspal_rows_for_topic = [
                 (status, format_time(start), format_time(end))
-                for status, start, end in topic_periods(dba_cuspal_bhavas, favorable, challenging)
+                for status, start, end in favorable_only_periods(dba_cuspal_bhavas, favorable)
             ]
             story.extend([
                 Paragraph("DBA cuspal interlink outlook", SUBHEADING),
