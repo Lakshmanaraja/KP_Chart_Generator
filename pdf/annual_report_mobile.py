@@ -96,16 +96,17 @@ def _calendar_theme_rows(item: dict[str, object], width: float) -> list[Table]:
     return rows
 
 
-def _month_card(item: dict[str, object], period_kind: str) -> Table:
-    month_name = str(item.get("month", ""))
+def _month_card(favorable: dict[str, object], not_favorable: dict[str, object]) -> Table:
+    month_name = str(favorable.get("month", ""))
     card_width = WIDTH
     inner_width = card_width - 18
     content = [Paragraph(escape(month_name), MONTH)]
-    theme_rows = _calendar_theme_rows(item, inner_width)
-    if theme_rows:
-        content.extend(theme_rows)
-    else:
-        content.append(Paragraph(f"No {period_kind.lower()} windows", SMALL))
+    content.append(Paragraph("Favorable period", SECTION))
+    favorable_rows = _calendar_theme_rows(favorable, inner_width)
+    content.extend(favorable_rows or [Paragraph("No favorable windows", SMALL)])
+    content.append(Paragraph("Not favorable period", SECTION))
+    not_favorable_rows = _calendar_theme_rows(not_favorable, inner_width)
+    content.extend(not_favorable_rows or [Paragraph("No not-favorable windows", SMALL)])
     return Table([[content]], colWidths=[card_width], hAlign="LEFT", style=TableStyle([
         ("NOSPLIT", (0, 0), (-1, -1)),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
@@ -119,9 +120,11 @@ def _month_card(item: dict[str, object], period_kind: str) -> Table:
     ]))
 
 
-def _calendar_table(year: int, months: list[dict[str, object]], period_kind: str) -> LongTable:
+def _calendar_table(
+    year: int, favorable_months: list[dict[str, object]], not_favorable_months: list[dict[str, object]],
+) -> LongTable:
     del year  # Month length is intentionally omitted in the mobile card layout.
-    rows = [[_month_card(item, period_kind)] for item in months]
+    rows = [[_month_card(favorable, not_favorable)] for favorable, not_favorable in zip(favorable_months, not_favorable_months)]
     return LongTable(rows, colWidths=[WIDTH], repeatRows=0, hAlign="LEFT", style=TableStyle([
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
@@ -169,14 +172,10 @@ def render_annual_report_mobile(
         leftMargin=MARGIN_X, rightMargin=MARGIN_X, topMargin=33, bottomMargin=27,
     )
     story = [
-        Paragraph("Favorable Periods Calendar", TITLE),
+        Paragraph(str(year), TITLE),
         Paragraph(f"{escape(name)} · {year} · Local dates", SUBTITLE),
-        _calendar_table(year, monthly_calendar, "Favorable"),
-        PageBreak(),
-        Paragraph("Not Favorable Periods Calendar", TITLE),
-        Paragraph(f"{escape(name)} · {year} · Local dates", SUBTITLE),
-        Paragraph("Each bhava uses its previous bhava as the not-favorable period; bhava 1 wraps to bhava 12.", SUBTITLE),
-        _calendar_table(year, not_favorable_calendar, "Not favorable"),
+        Paragraph("Each month lists favorable periods first, followed by not-favorable periods. Not-favorable periods use the previous bhava; bhava 1 wraps to bhava 12.", SUBTITLE),
+        _calendar_table(year, monthly_calendar, not_favorable_calendar),
         PageBreak(),
         Paragraph("Planetary Transits by Bhava", TITLE),
         Paragraph("Transit dates are shown in the saved chart’s local time.", SUBTITLE),

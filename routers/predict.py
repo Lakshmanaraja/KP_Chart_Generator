@@ -138,6 +138,22 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
         "year": payload.year,
         "months": months,
         "notFavorableMonths": not_favorable_months,
+        "calendarByMonth": [
+            {
+                "month": favorable_month["month"],
+                "favorable": {
+                    "allMonth": favorable_month["allMonth"],
+                    "allMonthLabels": favorable_month["allMonthLabels"],
+                    "partialWindows": favorable_month["partialWindows"],
+                },
+                "notFavorable": {
+                    "allMonth": not_favorable_month["allMonth"],
+                    "allMonthLabels": not_favorable_month["allMonthLabels"],
+                    "partialWindows": not_favorable_month["partialWindows"],
+                },
+            }
+            for favorable_month, not_favorable_month in zip(months, not_favorable_months)
+        ],
         "activeMonths": [
             month["month"] for month in months
             if month["allMonth"] or month["partialWindows"]
