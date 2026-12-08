@@ -106,14 +106,15 @@ def render_annual_report(
         Paragraph(escape(name), BODY), PageBreak(),
         Paragraph("Planetary transits by bhava", HEADING),
         Paragraph(
-            f"Planet names show which planet or planets transit each bhava during the date range. "
-            f"Only bhavas favorable for at least one report topic are listed. "
+            f"Each row shows one planet's continuous transit range. Jupiter, Saturn, Rahu and Ketu are "
+            f"listed independently. Other planet ranges are included only when they do not overlap one "
+            f"of those planets in the same bhava. Only bhavas favorable for at least one report topic are listed. "
             f"Times use the saved chart offset (UTC{offset[:3]}:{offset[3:]}).",
             BODY,
         ),
         _transit_table([
-            (str(house), planets, format_time(start), format_time(end))
-            for house, planets, start, end in transit_rows
+            (str(house), planet, format_time(start), format_time(end))
+            for house, planet, start, end in transit_rows
             if house in FAVORABLE_BHAVAS
         ]),
         PageBreak(),
@@ -162,8 +163,8 @@ def render_annual_report(
                 opener.append(Paragraph(heading, HEADING))
             label = f"{subheading} outlook" if subheading else table_label
             transit_rows_for_topic = [
-                (str(house), planets, format_time(start), format_time(end))
-                for house, planets, start, end in transit_rows
+                (str(house), planet, format_time(start), format_time(end))
+                for house, planet, start, end in transit_rows
                 if house in favorable
             ]
             empty = Paragraph("No favorable transit periods match these bhavas in the selected year.", BODY)
@@ -242,7 +243,7 @@ def _dba_date_table(
 
 def _transit_table(rows: list[tuple[str, str, str, str]]) -> LongTable:
     return LongTable(
-        [("Bhava", "Planet(s)", "From (local time)", "Until (exclusive)"), *rows],
+        [("Bhava", "Planet", "From (local time)", "Until (exclusive)"), *rows],
         colWidths=(TABLE_WIDTH * 0.12, TABLE_WIDTH * 0.22, TABLE_WIDTH * 0.33, TABLE_WIDTH * 0.33),
         repeatRows=1,
         hAlign="LEFT",

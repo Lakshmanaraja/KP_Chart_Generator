@@ -26,6 +26,7 @@ Interval = tuple[float, float]
 JULIAN_TOLERANCE = 1e-9
 MIN_PERIOD_DAYS = 15
 MIN_DBA_PERIOD_DAYS = 15
+LONG_STAY_TRANSIT_PLANETS = frozenset({"Jupiter", "Saturn", "Rahu", "Ketu"})
 
 
 def _signed_angle(degrees: float) -> float:
@@ -104,41 +105,35 @@ def merge_periods(periods: Iterable[Interval]) -> list[Interval]:
 
 def transit_rows_by_bhava(
     planets_by_bhava: dict[int, dict[str, list[Interval]]],
-    bhavas: dict[int, list[Interval]],
     minimum_days: int = MIN_PERIOD_DAYS,
 ) -> list[tuple[int, str, float, float]]:
-    """Split consolidated bhava ranges where the active transit planet set changes."""
+    """Keep each planet's continuous bhava range; prefer long-stay planets per bhava."""
     rows: list[tuple[int, str, float, float]] = []
-    for house, periods in sorted(bhavas.items()):
-        planet_periods = {
-            planet: merge_periods(intervals)
-            for planet, intervals in planets_by_bhava[house].items()
+    for house, planets in sorted(planets_by_bhava.items()):
+        qualifying = {
+            planet: [
+                period for period in merge_periods(intervals)
+                if period[1] - period[0] >= minimum_days
+            ]
+            for planet, intervals in planets.items()
         }
-        for start, end in merge_periods(periods):
-            if end - start < minimum_days:
-                continue
-            boundaries = {start, end}
-            for intervals in planet_periods.values():
-                for planet_start, planet_end in intervals:
-                    if start < planet_start < end:
-                        boundaries.add(planet_start)
-                    if start < planet_end < end:
-                        boundaries.add(planet_end)
-            ordered = sorted(boundaries)
-            for segment_start, segment_end in zip(ordered, ordered[1:]):
-                midpoint = (segment_start + segment_end) / 2
-                active = sorted(
-                    planet for planet, intervals in planet_periods.items()
-                    if any(period_start <= midpoint < period_end for period_start, period_end in intervals)
+        long_stay_periods = [
+            period
+            for planet, periods in qualifying.items()
+            if planet in LONG_STAY_TRANSIT_PLANETS
+            for period in periods
+        ]
+        for planet, periods in sorted(qualifying.items()):
+            for start, end in periods:
+                is_long_stay = planet in LONG_STAY_TRANSIT_PLANETS
+                overlaps_long_stay = any(
+                    start < long_end and end > long_start
+                    for long_start, long_end in long_stay_periods
                 )
-                if not active:
+                if not is_long_stay and overlaps_long_stay:
                     continue
-                planet_names = ", ".join(active)
-                if rows and rows[-1][0] == house and rows[-1][1] == planet_names and rows[-1][3] == segment_start:
-                    previous = rows[-1]
-                    rows[-1] = (house, planet_names, previous[2], segment_end)
-                else:
-                    rows.append((house, planet_names, segment_start, segment_end))
+                rows.append((house, planet, start, end))
+    rows.sort(key=lambda row: (row[2], row[0], row[1], row[3]))
     return rows
 
 
@@ -250,7 +245,7 @@ def calculate_annual_transits(
     def local_time(jd: float) -> datetime:
         return local_start + timedelta(seconds=round((jd - start) * 86400))
 
-    transit_rows = transit_rows_by_bhava(planets_by_bhava, bhavas)
+    transit_rows = transit_rows_by_bhava(planets_by_bhava)
 
     # DBA dates are generated in local birth time. Clip each Bhukthi, Antara and Sukshama
     # to the selected local calendar year, then map its lord's natal location.
