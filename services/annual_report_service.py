@@ -75,6 +75,34 @@ MONTH_NAMES = (
 )
 
 
+def _saved_timezone_offset(value: object) -> float:
+    """Parse numeric offsets and common UTC±HH:MM strings stored by older clients."""
+    text = str(value).strip().upper()
+    if text.startswith(("UTC", "GMT")):
+        text = text[3:]
+    if not text:
+        return 0.0
+    clock_offset = re.fullmatch(r"([+-])(\d{1,2}):(\d{2})", text)
+    if clock_offset:
+        sign = -1 if clock_offset.group(1) == "-" else 1
+        hours, minutes = int(clock_offset.group(2)), int(clock_offset.group(3))
+        if minutes >= 60:
+            raise ValueError("Invalid timezone offset")
+        return sign * (hours + minutes / 60)
+    return float(text)
+
+
+def _saved_birth_time(value: object) -> time:
+    """Accept ISO/Postgres times and legacy 12-hour birth-time strings."""
+    text = str(value).strip()
+    for pattern in ("%I:%M %p", "%I:%M:%S %p"):
+        try:
+            return datetime.strptime(text.upper(), pattern).time()
+        except ValueError:
+            pass
+    return time.fromisoformat(text)
+
+
 def _signed_angle(degrees: float) -> float:
     return (degrees + 180) % 360 - 180
 
@@ -380,12 +408,11 @@ def calculate_annual_transits(
 ) -> tuple[str, dict[int, list[Interval]], list[tuple[int, str, float, float]], dict[int, list[Interval]], list[tuple[int, str, str, str, float, float]], dict[int, list[Interval]], Callable[[float], datetime]]:
     try:
         birth_date = date.fromisoformat(saved["date_of_birth"])
-        birth_time = time.fromisoformat(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
+        birth_time = _saved_birth_time(saved.get("corrected_time_of_birth") or saved["time_of_birth"])
         lat, lon = float(saved["latitude"]), float(saved["longitude"])
         if not (-90 < lat < 90 and -180 <= lon <= 180):
             raise ValueError("Invalid coordinates")
-        timezone_value = str(saved["timezone"]).strip().upper().removeprefix("UTC")
-        offset = float(timezone_value or "0")
+        offset = _saved_timezone_offset(saved["timezone"])
         if not math.isfinite(offset) or not -12 <= offset <= 14:
             raise ValueError("Invalid timezone offset")
         zone = timezone(timedelta(hours=offset))

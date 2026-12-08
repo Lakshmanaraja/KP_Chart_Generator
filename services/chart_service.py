@@ -17,6 +17,16 @@ from utils.date_utils import to_julian_day,parse_date_time,normalize_angle,sign_
 
 
 
+def _house_cusps(jd: float, lat: float, lon: float):
+    """Use Placidus normally, with Porphyry/whole-sign fallbacks where it is undefined."""
+    try:
+        return swe.houses(jd, lat, lon)
+    except swe.Error:
+        try:
+            return swe.houses(jd, lat, lon, b'O')
+        except swe.Error:
+            return swe.houses(jd, lat, lon, b'W')
+
 
 def compute_kp_json(date_str:str, time_str:str, lat:float, lon:float, tz_offset_hours:float, ayan_mode='Lahiri'):
     """Compute KP JSON dict for given local date/time (with seconds) and location.
@@ -49,6 +59,7 @@ def compute_kp_json(date_str:str, time_str:str, lat:float, lon:float, tz_offset_
             pass
 
     ayanamsha = swe.get_ayanamsa_ut(JD)
+    cusps, ascmc = _house_cusps(JD, lat, lon)
 
     out = {'ayanamsha': ayanamsha, 'houses': [], 'planets': []}
 
@@ -75,7 +86,6 @@ def compute_kp_json(date_str:str, time_str:str, lat:float, lon:float, tz_offset_
         #cusps, ascmc = swe.houses_ex(JD, lat, lon) if hasattr(swe, 'houses_ex') else swe.houses(JD, lat, lon)
         # normalize cusps list to length 12 starting indexes 1..12
 
-        cusps, ascmc = swe.houses(JD, lat, lon) 
         if len(cusps) == 13:
             cusp_list = [cusps[i] for i in range(1,13)]
         elif len(cusps) == 12:
@@ -175,7 +185,6 @@ def compute_kp_json(date_str:str, time_str:str, lat:float, lon:float, tz_offset_
   
     JD = to_julian_day(ut_dt.year, ut_dt.month, ut_dt.day, ut_dt.hour, ut_dt.minute, ut_dt.second)
     #print(JD)
-    cusps, ascmc = swe.houses(JD, lat, lon) 
     if len(cusps) == 13:
         cusp_list = [cusps[i] for i in range(1,13)]
     elif len(cusps) == 12:
