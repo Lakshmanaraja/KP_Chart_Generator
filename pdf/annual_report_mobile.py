@@ -158,14 +158,18 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                     for field, field_label in (("dasa", "Dasa"), ("bhukthi", "Bhukthi"), ("antara", "Antara"), ("sukshama", "Sukshama")):
                         lord = next((item.get(field) for item in group_entries if item.get(field)), None)
                         if lord:
-                            chain_parts.append(f"{field_label} {escape(str(lord))}")
+                            chain_parts.append((field_label, escape(str(lord))))
                     if chain_parts:
-                        muted_chain = " · ".join(chain_parts[:-1])
-                        emphasized_chain = f"<b>{chain_parts[-1]}</b>"
-                        chain_line = (
-                            f'<font color="#64748B">{muted_chain} · </font>{emphasized_chain}'
-                            if muted_chain else emphasized_chain
-                        )
+                        rendered_parts = []
+                        for index, (field_label, planet_name) in enumerate(chain_parts):
+                            if index:
+                                rendered_parts.append('<font color="#64748B"> · </font>')
+                            rendered_parts.append(f'<font color="#64748B">{field_label} </font>')
+                            if index == len(chain_parts) - 1:
+                                rendered_parts.append(f'<font name="Helvetica-Bold" color="#1D4ED8">{planet_name}</font>')
+                            else:
+                                rendered_parts.append(f'<font color="#64748B">{planet_name}</font>')
+                        chain_line = "".join(rendered_parts)
                         table_rows.append([Paragraph(chain_line, DBA_ENTRY)])
                         header_row = len(table_rows) - 1
                         planet_group_styles.append(("LINEBELOW", (0, header_row), (-1, header_row), 0.6, RULE))
