@@ -723,7 +723,7 @@ def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved
                     if not summary:
                         continue
                     links = sorted({int(value) for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas") for value in summary.get(field, [])})
-                    cuspal_entries.append({**{key: value for key, value in entry.items() if key not in {"cuspalLink", "linkedBhava"}}, "type": "snapshot", "dateLabel": f"{endpoint} · {local_time(jd).strftime('%d %b')}", "snapshotLocal": local_time(jd).isoformat(), "snapshot": endpoint, "cuspalChain": summary["cuspal_link_value"], "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
+                    cuspal_entries.append({**{key: value for key, value in entry.items() if key not in {"cuspalLink", "linkedBhava"}}, "type": "snapshot", "dateLabel": local_time(jd).strftime('%d %b'), "snapshotLocal": local_time(jd).isoformat(), "snapshot": local_time(jd).strftime('%d %b'), "cuspalChain": summary["cuspal_link_value"], "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
             topic["dbaCuspalTransitSnapshots"] = _dedupe_sort_dba_entries(cuspal_entries)
     return calendar_by_month
 
