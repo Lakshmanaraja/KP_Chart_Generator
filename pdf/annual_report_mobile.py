@@ -203,16 +203,17 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                             available_width = max(1, width - 16)
                             if chain_width > available_width:
                                 chain_size *= available_width / chain_width
+                            chain_display = cuspal_chain.replace("-", "\u2011")
                             chain_parts = []
                             cursor = 0
-                            for planet_match in re.finditer(r"[A-Za-z]{1,3}(?=\()", cuspal_chain):
-                                chain_parts.append(escape(cuspal_chain[cursor:planet_match.start()]))
+                            for planet_match in re.finditer(r"[A-Za-z]{1,3}(?=\()", chain_display):
+                                chain_parts.append(escape(chain_display[cursor:planet_match.start()]))
                                 chain_parts.append(
                                     f'<font name="Helvetica-Bold" color="#1D4ED8">{escape(planet_match.group())}</font>'
                                 )
                                 cursor = planet_match.end()
-                            chain_parts.append(escape(cuspal_chain[cursor:]))
-                            chain_text = "".join(chain_parts).replace("-", "&#8209;")
+                            chain_parts.append(escape(chain_display[cursor:]))
+                            chain_text = "".join(chain_parts)
                             detail_lines.append(
                                 f'<font name="Helvetica" size="{chain_size:.2f}" color="#475569">{chain_text}</font>'
                             )
