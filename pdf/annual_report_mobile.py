@@ -188,8 +188,6 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                             elif not is_transit and entry.get("natalBhava") is not None:
                                 value_parts.append(f"Bhava {entry['natalBhava']}")
                         cuspal_chain = str(entry.get("cuspalChain") if is_transit else entry.get("natalCuspalChain") or "")
-                        if cuspal_chain and cuspal_chain != "None":
-                            value_parts.append(escape(cuspal_chain))
                         row_label = "Transit" if is_transit else "Natal"
                         detail_lines = [
                             f'<font color="#475569"><b>{row_label} · </b></font>'
@@ -198,6 +196,16 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         ]
                         if value_parts:
                             detail_lines.append(f'<font color="#475569">{" · ".join(value_parts)}</font>')
+                        if cuspal_chain and cuspal_chain != "None":
+                            chain_size = DBA_ENTRY.fontSize - 2
+                            chain_width = stringWidth(cuspal_chain, "Helvetica-Bold", chain_size)
+                            available_width = max(1, width - 16)
+                            if chain_width > available_width:
+                                chain_size *= available_width / chain_width
+                            chain_text = escape(cuspal_chain).replace("-", "&#8209;")
+                            detail_lines.append(
+                                f'<font name="Helvetica-Bold" size="{chain_size:.2f}" color="#1D4ED8">{chain_text}</font>'
+                            )
                         table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
                     if group_entries:
                         planet_group_styles.append(("BOX", (0, group_start), (-1, len(table_rows) - 1), 0.55, RULE))
