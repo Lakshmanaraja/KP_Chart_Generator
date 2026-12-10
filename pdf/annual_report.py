@@ -336,8 +336,17 @@ def render_annual_report(
                 "Blue spans mark active days in the saved chart’s local dates.",
                 CALENDAR_PAGE_NOTE,
             ),
-            _month_grid(favorable_slice, not_favorable_slice, offset + 1, year),
         ])
+        grid = _month_grid(favorable_slice, not_favorable_slice, offset + 1, year)
+        if grid.wrap(TABLE_WIDTH, A4[1])[1] <= A4[1] - 230:
+            story.append(grid)
+        else:
+            # Large month cards must flow as ordinary paragraphs and small chips.
+            for index, (favorable, unfavorable) in enumerate(zip(favorable_slice, not_favorable_slice)):
+                story.append(Paragraph(escape(str(favorable["month"])), CALENDAR_HEADING))
+                for item, kind in ((favorable, "Favorable"), (unfavorable, "Not favorable")):
+                    story.extend(_calendar_period_content(item, TABLE_WIDTH, offset + index + 1, year, kind))
+                story.append(Spacer(1, 12))
     if calendar_by_month:
         from pdf.annual_report_mobile import _calendar_topic_rows
         for month in calendar_by_month:
