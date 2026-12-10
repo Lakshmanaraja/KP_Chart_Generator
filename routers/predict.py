@@ -13,6 +13,7 @@ from services.annual_report_service import (
     CHART_COLUMNS,
     complete_saved_birth_location,
     add_dba_calendar_periods,
+    add_dba_transit_calendar,
     build_favorable_calendar,
     build_not_favorable_calendar,
     calculate_annual_transits,
@@ -100,6 +101,7 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     not_favorable_calendar = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     calendar_by_month = combine_monthly_calendars(monthly_calendar, not_favorable_calendar, calendar_labels)
     add_dba_calendar_periods(calendar_by_month, payload.year, dba_bhavas, dba_cuspal_bhavas, local_time, dba_details)
+    add_dba_transit_calendar(calendar_by_month, payload.year, dba_details, local_time, saved)
     if payload.version == "mobile":
         if not payload.cover_pdf_base64:
             raise HTTPException(422, "A shared mobile report cover is required for mobile annual reports")
@@ -117,7 +119,7 @@ def annual_report(payload: AnnualReportRequest, authorization: str | None = Head
     else:
         pdf = render_annual_report(
             payload.year, name, bhavas, transit_rows, dba_bhavas, dba_rows,
-            dba_cuspal_bhavas, local_time, monthly_calendar, not_favorable_calendar,
+            dba_cuspal_bhavas, local_time, monthly_calendar, not_favorable_calendar, calendar_by_month,
         )
         filename = f"annual-report-{payload.year}.pdf"
     return Response(
@@ -143,6 +145,7 @@ def annual_report_calendar(payload: AnnualReportRequest, authorization: str | No
     not_favorable_months = build_not_favorable_calendar(payload.year, transit_rows, local_time, calendar_labels)
     calendar_by_month = combine_monthly_calendars(months, not_favorable_months, calendar_labels)
     add_dba_calendar_periods(calendar_by_month, payload.year, dba_bhavas, dba_cuspal_bhavas, local_time, dba_details)
+    add_dba_transit_calendar(calendar_by_month, payload.year, dba_details, local_time, saved)
     return {
         "year": payload.year,
         "months": months,

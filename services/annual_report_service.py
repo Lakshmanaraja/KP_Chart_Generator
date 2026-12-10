@@ -668,6 +668,64 @@ def add_dba_calendar_periods(
     return calendar_by_month
 
 
+def _transit_polarity(target: int, bhavas: Iterable[int]) -> str:
+    values = set(bhavas)
+    favorable = target in values
+    unfavorable = (12 if target == 1 else target - 1) in values
+    return "mixed" if favorable and unfavorable else "favorable" if favorable else "unfavorable" if unfavorable else "neutral"
+
+
+def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved):
+    """Enrich existing topic DBA entries without filtering short crossing slices."""
+    raw = details.get("transit_context")
+    if not raw:
+        return calendar_by_month
+    snapshots = {}
+    for month_number, month in enumerate(calendar_by_month, 1):
+        month_start = datetime(year, month_number, 1)
+        month_end = datetime(year + 1, 1, 1) if month_number == 12 else datetime(year, month_number + 1, 1)
+        zone = local_time(raw["start"]).tzinfo
+        def julian(value):
+            return value.replace(tzinfo=zone).timestamp() / 86400 + 2440587.5
+        start_jd, end_jd = julian(month_start), julian(month_end)
+        for topic in month.get("topics", []):
+            target = int(topic.get("bhava", 99))
+            if target not in range(1, 13):
+                continue
+            previous = 12 if target == 1 else target - 1
+            location_entries = []
+            for house in (target, previous):
+                for entry in details.get("location", {}).get(house, []):
+                    for transit_house, planets in raw["planets_by_bhava"].items():
+                        for crossing_start, crossing_end in planets.get(entry["planet"], []):
+                            a = max(start_jd, float(entry["start"]), crossing_start)
+                            b = min(end_jd, float(entry["end"]), crossing_end)
+                            if b <= a:
+                                continue
+                            formatted = _calendar_dba_entries(year, month_number, [{**entry, "start": a, "end": b}], local_time, _transit_polarity(target, [transit_house]))
+                            for item in formatted:
+                                item.update({"transitBhava": transit_house, "startLocal": local_time(a).isoformat(), "endExclusiveLocal": local_time(b).isoformat()})
+                            location_entries.extend(formatted)
+            topic["dbaLocationTransitEntries"] = _dedupe_sort_dba_entries(location_entries)
+            cuspal_entries = []
+            listed = topic.get("dbaCuspalLinkEntries", [])
+            for endpoint, jd in (("Month start", start_jd), ("Month end", end_jd - 1 / 86400)):
+                cache_key = (month_number, endpoint)
+                if cache_key not in snapshots:
+                    moment = local_time(jd)
+                    transit_chart = compute_kp_json(moment.strftime("%Y-%m-%d"), moment.strftime("%H:%M:%S"), float(saved["latitude"]), float(saved["longitude"]), moment.utcoffset().total_seconds() / 3600, saved.get("ayanamsa") or "Lahiri")
+                    options = PlanetLordSummaryRequest(date_of_birth=saved["date_of_birth"], time_of_birth="00:00:00", latitude=float(saved["latitude"]), longitude=float(saved["longitude"]), timezone=0)
+                    snapshots[cache_key] = {row["planet_name"]: row for row in calculate_planet_summary({"cusps": raw["cusps"], "planets": transit_chart["planets"]}, options)["rows"]}
+                for entry in listed:
+                    summary = snapshots[cache_key].get(entry.get("planet"))
+                    if not summary:
+                        continue
+                    links = sorted({int(value) for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas") for value in summary.get(field, [])})
+                    cuspal_entries.append({**entry, "type": "snapshot", "dateLabel": f"{endpoint} · {local_time(jd).strftime('%d %b')}", "snapshotLocal": local_time(jd).isoformat(), "snapshot": endpoint, "cuspalChain": summary["cuspal_link_value"], "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
+            topic["dbaCuspalTransitSnapshots"] = _dedupe_sort_dba_entries(cuspal_entries)
+    return calendar_by_month
+
+
 def _calendar_dba_entries(
     year: int,
     month_number: int,
@@ -957,4 +1015,5 @@ def calculate_annual_transits(
     }, local_time, {
         "location": dba_location_details,
         "cuspal": dba_cuspal_details,
+        "transit_context": {"start": start, "cusps": chart["houses"], "planets_by_bhava": planets_by_bhava},
     }

@@ -252,6 +252,7 @@ def render_annual_report(
     local_time: Callable[[float], datetime],
     monthly_calendar: list[dict[str, object]],
     not_favorable_calendar: list[dict[str, object]],
+    calendar_by_month: list[dict[str, object]] | None = None,
 ) -> bytes:
     title = f"Annual Report {year}"
     buffer = BytesIO()
@@ -337,6 +338,11 @@ def render_annual_report(
             ),
             _month_grid(favorable_slice, not_favorable_slice, offset + 1, year),
         ])
+    if calendar_by_month:
+        from pdf.annual_report_mobile import _calendar_topic_rows
+        for month in calendar_by_month:
+            story.extend([PageBreak(), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
+            story.extend(_calendar_topic_rows(month, TABLE_WIDTH))
     story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]

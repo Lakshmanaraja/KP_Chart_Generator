@@ -66,14 +66,18 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         table_rows = [[header]]
-        keep_group_headers = []
+        keep_group_headers = [("NOSPLIT", (0, 0), (0, 2))]
         for caption, key in (
             ("Transit", "transit"),
             ("DBA Location", "dbaLocation"),
+            ("DBA Location (Transit)", "dbaLocationTransitEntries"),
             ("DBA Cuspal Link", "dbaCuspalLink"),
+            ("DBA Cuspal Link (Transit)", "dbaCuspalTransitSnapshots"),
         ):
             if key == "transit":
                 entries = topic.get("transit", topic.get("dates", []))
+            elif key in {"dbaLocationTransitEntries", "dbaCuspalTransitSnapshots"}:
+                entries = topic.get(key, [])
             else:
                 detail_key = "dbaLocationEntries" if key == "dbaLocation" else "dbaCuspalLinkEntries"
                 entries = topic.get(detail_key) or topic.get(key, [])
@@ -90,7 +94,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 polarity = str(entry.get("polarity", ""))
                 date_label = escape(str(entry.get("dateLabel", ""))).replace(" ", "&#160;")
                 date_color = "#1D4ED8" if kind == "from" else "#0F172A" if kind == "until" else "#475569"
-                marker = "Fav" if polarity == "favorable" else "Unfav"
+                marker = {"favorable": "Fav", "unfavorable": "Unfav", "mixed": "Mixed", "neutral": "Neutral"}.get(polarity, polarity)
                 secondary_line = ""
                 if key == "transit":
                     planets = ", ".join(escape(str(planet)) for planet in entry.get("planets", [])) or "—"
@@ -105,6 +109,10 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         linked = entry.get("cuspalLink") or []
                         if linked:
                             chain_parts.append("Link Bhava " + ", ".join(escape(str(value)) for value in linked))
+                    if entry.get("transitBhava") is not None:
+                        chain_parts.append(f"Transit Bhava {entry['transitBhava']}")
+                    if entry.get("cuspalChain"):
+                        chain_parts.append("Transit links: " + escape(str(entry["cuspalChain"])))
                     if chain_parts:
                         secondary_line = f'<font color="#475569">{" · ".join(chain_parts)}</font>'
                 detail_lines = [
