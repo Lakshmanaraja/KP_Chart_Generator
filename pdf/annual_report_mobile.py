@@ -160,7 +160,13 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         if lord:
                             chain_parts.append(f"{field_label} {escape(str(lord))}")
                     if chain_parts:
-                        table_rows.append([Paragraph(" · ".join(chain_parts), DBA_ENTRY)])
+                        muted_chain = " · ".join(chain_parts[:-1])
+                        emphasized_chain = f"<b>{chain_parts[-1]}</b>"
+                        chain_line = (
+                            f'<font color="#64748B">{muted_chain} · </font>{emphasized_chain}'
+                            if muted_chain else emphasized_chain
+                        )
+                        table_rows.append([Paragraph(chain_line, DBA_ENTRY)])
                         header_row = len(table_rows) - 1
                         planet_group_styles.append(("LINEBELOW", (0, header_row), (-1, header_row), 0.6, RULE))
                     for entry, is_transit in (
