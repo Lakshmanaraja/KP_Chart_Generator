@@ -217,7 +217,12 @@ def render_annual_report_mobile(
                 _calendar_legend(),
             ])
         topic_rows = _calendar_topic_rows(month, WIDTH)
-        story.extend(topic_rows or [Paragraph("No calendar entries this month.", SMALL)])
+        if not topic_rows:
+            story.append(Paragraph("No calendar entries this month.", SMALL))
+        for topic_index, topic_row in enumerate(topic_rows):
+            if topic_index:
+                story.extend([PageBreak(), Paragraph(f"{escape(month_name)} {year}", MONTH)])
+            story.append(topic_row)
     story.extend([
         PageBreak(),
         Paragraph("Planetary Transits by Bhava", TITLE),

@@ -351,7 +351,10 @@ def render_annual_report(
         from pdf.annual_report_mobile import _calendar_topic_rows
         for month in calendar_by_month:
             story.extend([PageBreak(), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
-            story.extend(_calendar_topic_rows(month, TABLE_WIDTH))
+            for topic_index, topic_row in enumerate(_calendar_topic_rows(month, TABLE_WIDTH)):
+                if topic_index:
+                    story.extend([PageBreak(), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
+                story.append(topic_row)
     story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]
