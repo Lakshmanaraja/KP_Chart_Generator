@@ -42,6 +42,9 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         status = str(topic.get("status", ""))
         if not label or status not in STATUS_STYLES:
             continue
+        bhava = topic.get("bhava")
+        if isinstance(bhava, int) and 1 <= bhava <= 12:
+            label = f"{label} - {bhava}"
         color, tint, border, status_label = STATUS_STYLES[status]
         topic_style = ParagraphStyle(f"Annual topic {status}", parent=THEME, textColor=INK)
         status_style = ParagraphStyle(
