@@ -348,13 +348,15 @@ def render_annual_report(
                     story.extend(_calendar_period_content(item, TABLE_WIDTH, offset + index + 1, year, kind))
                 story.append(Spacer(1, 12))
     if calendar_by_month:
-        from pdf.annual_report_mobile import _calendar_topic_rows
+        from pdf.annual_report_mobile import _calendar_topic_rows, CalendarMonthHeader
         for month in calendar_by_month:
-            story.extend([PageBreak(), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
+            story.extend([PageBreak(), CalendarMonthHeader(str(month["month"]), year), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
             for topic_index, topic_row in enumerate(_calendar_topic_rows(month, TABLE_WIDTH)):
                 if topic_index:
-                    story.extend([PageBreak(), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
+                    story.extend([PageBreak(), CalendarMonthHeader(str(month["month"]), year), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
                 story.append(topic_row)
+    if calendar_by_month:
+        story.append(CalendarMonthHeader(None, year))
     story.append(PageBreak())
     for heading, table_label, description, indicators in TOPICS:
         opener = [Paragraph(heading, HEADING), Paragraph(description, BODY)]
@@ -409,13 +411,15 @@ def render_annual_report(
             canvas.line(MARGIN, height - 41, width - MARGIN, height - 41)
             canvas.setFillColor(ACCENT)
             canvas.setFont("Helvetica-Bold", 9)
-            canvas.drawString(MARGIN, height - 34, title)
+            month = getattr(canvas, "_annual_calendar_month", None)
+            canvas.drawString(MARGIN, height - 34, f"Annual Prediction Report - {month} - {year}" if month else title)
             canvas.drawRightString(width - MARGIN, 26, str(doc.page))
         else:
             canvas.setFillColor(ACCENT)
             canvas.rect(MARGIN + 6, height - 235, 48, 4, fill=1, stroke=0)
 
-    document.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
+    from pdf.annual_report_mobile import _header_canvas
+    document.build(story, onFirstPage=lambda c, d: None, onLaterPages=lambda c, d: None, canvasmaker=_header_canvas(draw_page))
     return buffer.getvalue()
 
 

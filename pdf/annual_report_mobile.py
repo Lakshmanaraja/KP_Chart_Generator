@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import Flowable, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from services.annual_report_service import ANNUAL_TOPICS, Interval, favorable_only_periods
 
@@ -33,6 +33,27 @@ STATUS_STYLES = {
     "unfavorable": (colors.HexColor("#475569"), colors.HexColor("#F1F5F9"), colors.HexColor("#CBD5E1"), "Not favorable"),
     "mixed": (colors.HexColor("#5B21B6"), colors.HexColor("#F5F3FF"), colors.HexColor("#DDD6FE"), "Mixed"),
 }
+
+
+def _header_canvas(draw_page):
+    from reportlab.pdfgen.canvas import Canvas
+    from types import SimpleNamespace
+    class HeaderCanvas(Canvas):
+        def showPage(self):
+            draw_page(self, SimpleNamespace(pagesize=self._pagesize, page=self._pageNumber))
+            super().showPage()
+    return HeaderCanvas
+
+
+class CalendarMonthHeader(Flowable):
+    """Set the month used by running headers, including continuation pages."""
+    def __init__(self, month, year):
+        super().__init__()
+        self.month, self.year = month, year
+        self.width = self.height = 0
+
+    def draw(self):
+        self.canv._annual_calendar_month = self.month
 
 
 def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
@@ -145,10 +166,10 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         lord = entry.get(field)
                         if lord:
                             chain_parts.append(f"{field_label} {escape(str(lord))}")
-                    if key == "dbaCuspalLink" and not is_transit:
-                        linked = entry.get("cuspalLink") or []
-                        if linked:
-                            chain_parts.append("Link Bhava " + ", ".join(escape(str(value)) for value in linked))
+                    if is_transit:
+                        chain_parts = []
+                    elif key == "dbaLocation" and entry.get("natalBhava") is not None:
+                        chain_parts.append(f"Bhava {entry['natalBhava']}")
                     if entry.get("transitBhava") is not None:
                         chain_parts.append(f"Transit Bhava {entry['transitBhava']}")
                     if chain_parts:
@@ -271,6 +292,7 @@ def render_annual_report_mobile(
         if index:
             story.append(PageBreak())
         month_name = str(month.get("month", ""))
+        story.append(CalendarMonthHeader(month_name, year))
         story.append(Paragraph(f"{escape(month_name)} {year}", MONTH))
         if index == 0:
             story.extend([
@@ -286,6 +308,7 @@ def render_annual_report_mobile(
             story.append(topic_row)
     story.extend([
         PageBreak(),
+        CalendarMonthHeader(None, year),
         Paragraph("Planetary Transits by Bhava", TITLE),
         Paragraph("Transit dates are shown in the saved chart’s local time.", SUBTITLE),
     ])
@@ -350,10 +373,13 @@ def render_annual_report_mobile(
         canvas.line(MARGIN_X, height - 24, width - MARGIN_X, height - 24)
         canvas.setFillColor(BLUE)
         canvas.setFont("Helvetica-Bold", 7)
-        canvas.drawString(MARGIN_X, height - 17, title)
+        month = getattr(canvas, "_annual_calendar_month", None)
+        page_title = f"Annual Prediction Report - {month} - {year}" if month else title
+        canvas.drawString(MARGIN_X, height - 17, page_title)
         canvas.setFillColor(MUTED)
         canvas.setFont("Helvetica", 7)
         canvas.drawRightString(width - MARGIN_X, 13, str(doc.page + 1))
 
-    document.build(story, onFirstPage=draw_page, onLaterPages=draw_page)
+    document.build(story, onFirstPage=lambda c, d: None, onLaterPages=lambda c, d: None,
+                   canvasmaker=_header_canvas(draw_page))
     return buffer.getvalue()
