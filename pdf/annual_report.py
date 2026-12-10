@@ -353,7 +353,7 @@ def render_annual_report(
             story.extend([PageBreak(), CalendarMonthHeader(str(month["month"]), year), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
             for topic_index, topic_row in enumerate(_calendar_topic_rows(month, TABLE_WIDTH)):
                 if topic_index:
-                    story.extend([PageBreak(), CalendarMonthHeader(str(month["month"]), year), Paragraph(f"{escape(str(month['month']))} {year} · DBA transit details", HEADING)])
+                    story.extend([PageBreak(), CalendarMonthHeader(str(month["month"]), year)])
                 story.append(topic_row)
     if calendar_by_month:
         story.append(CalendarMonthHeader(None, year))

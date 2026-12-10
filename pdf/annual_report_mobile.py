@@ -314,7 +314,7 @@ def render_annual_report_mobile(
             story.append(Paragraph("No calendar entries this month.", SMALL))
         for topic_index, topic_row in enumerate(topic_rows):
             if topic_index:
-                story.extend([PageBreak(), Paragraph(f"{escape(month_name)} {year}", MONTH)])
+                story.append(PageBreak())
             story.append(topic_row)
     story.extend([
         PageBreak(),
