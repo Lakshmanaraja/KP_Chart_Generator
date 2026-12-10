@@ -853,6 +853,7 @@ def calculate_annual_transits(
             for row in summary["rows"]
             if row.get("location") is not None
         }
+        natal_cuspal_chains = {row["planet_name"]: row.get("cuspal_link_value", "") for row in summary["rows"]}
         natal_cuspal_interlinks = {
             row["planet_name"]: sorted({
                 int(bhava)
@@ -952,6 +953,7 @@ def calculate_annual_transits(
                 **{key: value for key, value in detail.items() if key in {
                     "dasa", "bhukthi", "antara", "sukshama", "periodLevel", "planet", "start", "end",
                 }},
+                "natalCuspalChain": natal_cuspal_chains.get(planet, ""),
                 "cuspalLink": [interlinked_bhava],
                 "linkedBhava": interlinked_bhava,
             })
@@ -973,6 +975,7 @@ def calculate_annual_transits(
                         "planet": mahadasha["planet"],
                         "start": dasa_jd_start,
                         "end": dasa_jd_end,
+                        "natalCuspalChain": natal_cuspal_chains.get(mahadasha["planet"], ""),
                         "cuspalLink": [interlinked_bhava],
                         "linkedBhava": interlinked_bhava,
                     })
