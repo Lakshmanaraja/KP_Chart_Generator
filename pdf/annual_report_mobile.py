@@ -1,6 +1,7 @@
 """Mobile-size annual prediction report body; the shared branded cover is added by the API."""
 from collections.abc import Callable
 from io import BytesIO
+import re
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -198,13 +199,22 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                             detail_lines.append(f'<font color="#475569">{" · ".join(value_parts)}</font>')
                         if cuspal_chain and cuspal_chain != "None":
                             chain_size = DBA_ENTRY.fontSize - 2
-                            chain_width = stringWidth(cuspal_chain, "Helvetica-Bold", chain_size)
+                            chain_width = stringWidth(cuspal_chain, "Helvetica", chain_size)
                             available_width = max(1, width - 16)
                             if chain_width > available_width:
                                 chain_size *= available_width / chain_width
-                            chain_text = escape(cuspal_chain).replace("-", "&#8209;")
+                            chain_parts = []
+                            cursor = 0
+                            for planet_match in re.finditer(r"[A-Za-z]{1,3}(?=\()", cuspal_chain):
+                                chain_parts.append(escape(cuspal_chain[cursor:planet_match.start()]))
+                                chain_parts.append(
+                                    f'<font name="Helvetica-Bold" color="#1D4ED8">{escape(planet_match.group())}</font>'
+                                )
+                                cursor = planet_match.end()
+                            chain_parts.append(escape(cuspal_chain[cursor:]))
+                            chain_text = "".join(chain_parts).replace("-", "&#8209;")
                             detail_lines.append(
-                                f'<font name="Helvetica-Bold" size="{chain_size:.2f}" color="#1D4ED8">{chain_text}</font>'
+                                f'<font name="Helvetica" size="{chain_size:.2f}" color="#475569">{chain_text}</font>'
                             )
                         table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
                     if group_entries:
