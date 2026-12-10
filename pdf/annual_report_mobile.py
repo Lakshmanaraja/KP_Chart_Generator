@@ -71,14 +71,13 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         table_rows = [[header]]
         keep_group_headers = [("NOSPLIT", (0, 0), (0, 2))]
         card_ranges = []
+        transit_row_styles = []
         card_start = None
         active_card = None
         for caption, key in (
             ("Transit", "transit"),
             ("DBA Location", "dbaLocation"),
-            ("DBA Location (Transit)", "dbaLocationTransitEntries"),
             ("DBA Cuspal Link", "dbaCuspalLink"),
-            ("DBA Cuspal Link (Transit)", "dbaCuspalTransitSnapshots"),
         ):
             if key == "transit":
                 entries = topic.get("transit", topic.get("dates", []))
@@ -103,7 +102,20 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             )
             group_header_row = len(table_rows)
             table_rows.append([Paragraph(escape(caption), caption_style)])
-            for entry in entries:
+            ordered_entries = []
+            transit_key = "dbaLocationTransitEntries" if key == "dbaLocation" else "dbaCuspalTransitSnapshots"
+            remaining = list(topic.get(transit_key, [])) if key != "transit" else []
+            identity_fields = ("planet", "dasa", "bhukthi", "antara", "sukshama", "periodLevel")
+            def identity(item):
+                return tuple(item.get(field) for field in identity_fields)
+            for natal in entries:
+                ordered_entries.append((natal, False))
+                matches = [item for item in remaining if identity(item) == identity(natal)]
+                for item in matches:
+                    ordered_entries.append((item, True))
+                    remaining.remove(item)
+            ordered_entries.extend((item, True) for item in remaining)
+            for entry, is_transit in ordered_entries:
                 kind = str(entry.get("type", ""))
                 polarity = str(entry.get("polarity", ""))
                 date_label = escape(str(entry.get("dateLabel", ""))).replace(" ", "&#160;")
@@ -119,7 +131,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         lord = entry.get(field)
                         if lord:
                             chain_parts.append(f"{field_label} {escape(str(lord))}")
-                    if key == "dbaCuspalLink":
+                    if key == "dbaCuspalLink" and not is_transit:
                         linked = entry.get("cuspalLink") or []
                         if linked:
                             chain_parts.append("Link Bhava " + ", ".join(escape(str(value)) for value in linked))
@@ -129,7 +141,11 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                         chain_parts.append("Transit links: " + escape(str(entry["cuspalChain"])))
                     if chain_parts:
                         secondary_line = f'<font color="#475569">{" · ".join(chain_parts)}</font>'
+                if is_transit:
+                    transit_row_styles.append(("BACKGROUND", (0, len(table_rows)), (-1, len(table_rows)), colors.HexColor("#FFF0DB")))
+                entry_label = "Transit · " if is_transit else "Natal · " if key != "transit" else ""
                 detail_lines = [
+                    f'<font color="#475569"><b>{entry_label}</b></font>'
                     f'<font name="Courier-Bold" color="{date_color}">{date_label}</font>'
                     f'<font color="#475569"> · {marker}</font>'
                 ]
@@ -159,6 +175,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
             *keep_group_headers,
             *card_styles,
+            *transit_row_styles,
         ])))
         rows[-1].spaceAfter = 18
     return rows
