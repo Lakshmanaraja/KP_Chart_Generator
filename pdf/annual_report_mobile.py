@@ -23,7 +23,7 @@ TITLE = ParagraphStyle("Annual mobile title", fontName="Helvetica-Bold", fontSiz
 SUBTITLE = ParagraphStyle("Annual mobile subtitle", fontName="Helvetica", fontSize=9, leading=12, textColor=MUTED, spaceAfter=8)
 SECTION = ParagraphStyle("Annual mobile section", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=BLUE, spaceBefore=6, spaceAfter=4)
 SMALL = ParagraphStyle("Annual mobile small", fontName="Helvetica", fontSize=7.2, leading=8.8, textColor=INK)
-DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=10.5, leading=15.5, textColor=INK)
+DBA_ENTRY = ParagraphStyle("Annual mobile DBA entry", fontName="Helvetica", fontSize=11.25, leading=16.9, textColor=INK)
 TRANSIT_ENTRY = ParagraphStyle("Annual mobile transit entry", fontName="Helvetica", fontSize=11.25, leading=16.9, textColor=INK)
 MONTH = ParagraphStyle("Annual mobile month", fontName="Helvetica-Bold", fontSize=20, leading=24, textColor=INK, spaceAfter=12)
 THEME = ParagraphStyle("Annual mobile calendar theme", fontName="Helvetica-Bold", fontSize=14.5, leading=17.5, textColor=INK)
@@ -92,6 +92,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         table_rows = [[header]]
         keep_group_headers = [("NOSPLIT", (0, 0), (0, 2))]
         card_ranges = []
+        transit_row_styles = []
         planet_group_styles = []
         card_start = None
         active_card = None
@@ -123,112 +124,75 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             )
             group_header_row = len(table_rows)
             table_rows.append([Paragraph(escape(caption), caption_style)])
+            ordered_entries = []
             transit_key = "dbaLocationTransitEntries" if key == "dbaLocation" else "dbaCuspalTransitSnapshots"
             remaining = list(topic.get(transit_key, [])) if key != "transit" else []
             identity_fields = ("planet", "dasa", "bhukthi", "antara", "sukshama", "periodLevel")
             def identity(item):
                 return tuple(item.get(field) for field in identity_fields)
-            grouped = {}
-            if key != "transit":
-                for entry in entries:
-                    grouped.setdefault(identity(entry), {"natal": [], "transit": []})["natal"].append(entry)
-                for entry in remaining:
-                    grouped.setdefault(identity(entry), {"natal": [], "transit": []})["transit"].append(entry)
-            else:
-                grouped = {("transit", index): {"natal": [entry], "transit": []} for index, entry in enumerate(entries)}
-
-            for group in grouped.values():
-                group_entries = group["natal"] + group["transit"]
-                chain_parts = []
-                if key != "transit":
+            for natal in entries:
+                ordered_entries.append((natal, False))
+                matches = [item for item in remaining if identity(item) == identity(natal)]
+                for item in matches:
+                    ordered_entries.append((item, True))
+                    remaining.remove(item)
+            ordered_entries.extend((item, True) for item in remaining)
+            planet_group_start = None
+            for entry, is_transit in ordered_entries:
+                if key != "transit" and not is_transit:
+                    if planet_group_start is not None:
+                        planet_group_styles.append(("BOX", (0, planet_group_start), (-1, len(table_rows) - 1), 0.8, colors.HexColor("#94A3B8")))
+                        gap = len(table_rows)
+                        table_rows.append([""])
+                        planet_group_styles.extend([
+                            ("BACKGROUND", (0, gap), (-1, gap), colors.white),
+                            ("LINEBELOW", (0, gap), (-1, gap), 0, colors.white),
+                            ("TOPPADDING", (0, gap), (-1, gap), 5),
+                            ("BOTTOMPADDING", (0, gap), (-1, gap), 5),
+                        ])
+                    planet_group_start = len(table_rows)
+                kind = str(entry.get("type", ""))
+                polarity = str(entry.get("polarity", ""))
+                date_label = escape(str(entry.get("dateLabel", ""))).replace(" ", "&#160;")
+                date_color = "#1D4ED8" if kind == "from" else "#0F172A" if kind == "until" else "#475569"
+                marker = {"favorable": "Fav", "unfavorable": "Unfav", "mixed": "Mixed", "neutral": "Neutral"}.get(polarity, polarity)
+                secondary_line = ""
+                if key == "transit":
+                    planets = ", ".join(escape(str(planet)) for planet in entry.get("planets", [])) or "—"
+                    secondary_line = f'<font color="#475569"><b>Planets:</b> {planets}</font>'
+                else:
+                    chain_parts = []
                     for field, field_label in (("dasa", "Dasa"), ("bhukthi", "Bhukthi"), ("antara", "Antara"), ("sukshama", "Sukshama")):
-                        lord = next((entry.get(field) for entry in group_entries if entry.get(field)), None)
+                        lord = entry.get(field)
                         if lord:
                             chain_parts.append(f"{field_label} {escape(str(lord))}")
-                shared_chain = " · ".join(chain_parts)
-                group_start = len(table_rows)
-                comparison_rows = []
-
-                def comparison_row(entry, is_transit):
-                    kind = str(entry.get("type", ""))
-                    polarity = str(entry.get("polarity", ""))
-                    date_label = escape(str(entry.get("dateLabel", ""))).replace(" ", "&#160;")
-                    date_color = "#1D4ED8" if kind == "from" else "#0F172A" if kind == "until" else "#475569"
-                    marker = {"favorable": "Fav", "unfavorable": "Unfav", "mixed": "Mixed", "neutral": "Neutral"}.get(polarity, polarity)
-                    value_parts = []
-                    if key == "transit":
-                        planets = ", ".join(escape(str(planet)) for planet in entry.get("planets", [])) or "—"
-                        value_parts.append(f"<b>Planets:</b> {planets}")
-                    elif key == "dbaLocation":
-                        if is_transit:
-                            if entry.get("transitBhava") is not None:
-                                value_parts.append(f"Transit Bhava {escape(str(entry['transitBhava']))}")
-                        elif entry.get("natalBhava") is not None:
-                            value_parts.append(f"Bhava {escape(str(entry['natalBhava']))}")
-                    chain = str(entry.get("cuspalChain") if is_transit else entry.get("natalCuspalChain") or "")
-                    if chain and chain != "None":
-                        value_parts.append(escape(chain))
-                    if is_transit and key == "dbaCuspalLink":
-                        values = entry.get("transitCuspalValues") or {}
-                        # Keep all computed endpoint link fields alongside the full rendered chain.
-                        for field, label in (("nl_bhavas", "NL"), ("su_bhavas", "SU"), ("ss_bhavas", "SS"), ("sk_bhavas", "SK")):
-                            field_values = values.get(field)
-                            if field_values is not None:
-                                value_parts.append(f"{label} ({', '.join(str(value) for value in field_values)})")
-                    row_label = "" if key == "transit" else "Transit" if is_transit else "Natal"
-                    date_status = (
-                        f'<font name="Helvetica-Bold" color="{date_color}">{date_label}</font>'
-                        f'<font color="#475569"> · {escape(marker)}</font>'
-                    )
-                    detail = "<br/>".join(value_parts)
-                    # Preserve readable natural wrapping for long cuspal chains.
-                    return [
-                        Paragraph(f'<font color="#475569"><b>{row_label}</b></font>', CALENDAR_META),
-                        Paragraph(date_status + (f"<br/><font color=\"#475569\">{detail}</font>" if detail else ""), DBA_ENTRY),
-                    ]
-
-                for entry in group["natal"]:
-                    comparison_rows.append(comparison_row(entry, False))
-                for entry in group["transit"]:
-                    comparison_rows.append(comparison_row(entry, True))
-                comparison_data = []
-                comparison_style = []
-                if shared_chain:
-                    chain_style = ParagraphStyle(
-                        f"Annual shared DBA {group_start}", fontName="Helvetica-Bold", fontSize=10.5,
-                        leading=14, textColor=INK,
-                    )
-                    comparison_data.append([Paragraph(shared_chain, chain_style), ""])
-                    comparison_style.extend([
-                        ("SPAN", (0, 0), (-1, 0)),
-                        ("NOSPLIT", (0, 0), (-1, min(1, len(comparison_rows)))),
-                        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-                    ])
-                comparison_data.extend(comparison_rows)
-                first_data_row = 1 if shared_chain else 0
-                comparison_style.extend([
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("LINEBELOW", (0, first_data_row), (-1, -2), 0.35, colors.HexColor("#E2E8F0")),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 2),
-                    ("TOPPADDING", (0, first_data_row), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, first_data_row), (-1, -1), 6),
-                ])
-                comparison_table = Table(
-                    comparison_data, colWidths=[39, width - 39], hAlign="LEFT",
-                    splitByRow=0, style=TableStyle(comparison_style),
-                )
-                table_rows.append([comparison_table])
-                keep_group_headers.append(("NOSPLIT", (0, group_start), (0, group_start)))
-                planet_group_styles.append(("BOX", (0, group_start), (-1, group_start), 0.45, colors.HexColor("#CBD5E1")))
-                gap = len(table_rows)
-                table_rows.append([""])
-                planet_group_styles.extend([
-                    ("BACKGROUND", (0, gap), (-1, gap), colors.white),
-                    ("LINEBELOW", (0, gap), (-1, gap), 0, colors.white),
-                    ("TOPPADDING", (0, gap), (-1, gap), 3),
-                    ("BOTTOMPADDING", (0, gap), (-1, gap), 3),
-                ])
+                    if is_transit:
+                        chain_parts = []
+                    elif key == "dbaLocation" and entry.get("natalBhava") is not None:
+                        chain_parts.append(f"Bhava {entry['natalBhava']}")
+                    if entry.get("transitBhava") is not None:
+                        chain_parts.append(f"Transit Bhava {entry['transitBhava']}")
+                    if chain_parts:
+                        secondary_line = f'<font color="#475569">{" · ".join(chain_parts)}</font>'
+                if is_transit:
+                    transit_row_styles.append(("BACKGROUND", (0, len(table_rows)), (-1, len(table_rows)), colors.HexColor("#FFF0DB")))
+                entry_label = "Transit · " if is_transit else "Natal · " if key != "transit" else ""
+                detail_lines = [
+                    f'<font color="#475569"><b>{entry_label}</b></font>'
+                    f'<font name="Courier-Bold" color="{date_color}">{date_label}</font>'
+                    f'<font color="#475569"> · {marker}</font>'
+                ]
+                if secondary_line:
+                    detail_lines.append(secondary_line)
+                cuspal_chain = str(entry.get("cuspalChain") if is_transit else entry.get("natalCuspalChain") or "")
+                if cuspal_chain and cuspal_chain != "None":
+                    chain_width = stringWidth(cuspal_chain, "Helvetica", DBA_ENTRY.fontSize)
+                    fitted_size = min(DBA_ENTRY.fontSize, DBA_ENTRY.fontSize * (width - 18) / max(chain_width, 1))
+                    chain_text = escape(cuspal_chain).replace(" ", "&#160;")
+                    detail_lines.append(f'<font name="Helvetica" size="{fitted_size:.3f}" color="#475569">{chain_text}</font>')
+                table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
+            if planet_group_start is not None:
+                planet_group_styles.append(("BOX", (0, planet_group_start), (-1, len(table_rows) - 1), 0.8, colors.HexColor("#94A3B8")))
             keep_group_headers.append(("NOSPLIT", (0, group_header_row), (0, group_header_row + 1)))
         if card_start is not None:
             card_ranges.append((card_start, len(table_rows) - 1))
@@ -252,6 +216,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
             *keep_group_headers,
             *card_styles,
+            *transit_row_styles,
             *planet_group_styles,
         ])))
         rows[-1].spaceAfter = 18
