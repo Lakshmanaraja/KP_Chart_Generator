@@ -1,7 +1,6 @@
 """Mobile-size annual prediction report body; the shared branded cover is added by the API."""
 from collections.abc import Callable
 from io import BytesIO
-import re
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -203,19 +202,13 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                             available_width = max(1, width - 16)
                             if chain_width > available_width:
                                 chain_size *= available_width / chain_width
-                            chain_display = cuspal_chain.replace("-", "\u2011")
-                            chain_parts = []
-                            cursor = 0
-                            for planet_match in re.finditer(r"[A-Za-z]{1,3}(?=\()", chain_display):
-                                chain_parts.append(escape(chain_display[cursor:planet_match.start()]))
-                                chain_parts.append(
-                                    f'<font name="Helvetica-Bold" color="#1D4ED8">{escape(planet_match.group())}</font>'
-                                )
-                                cursor = planet_match.end()
-                            chain_parts.append(escape(chain_display[cursor:]))
-                            chain_text = "".join(chain_parts)
+                            anchor, separator, linked_values = cuspal_chain.partition("-")
+                            chain_text = (
+                                f'<font name="Helvetica-Bold" color="#1D4ED8">{escape(anchor)}</font>'
+                                f'{escape(separator + linked_values)}'
+                            )
                             detail_lines.append(
-                                f'<font name="Helvetica" size="{chain_size:.2f}" color="#475569">{chain_text}</font>'
+                                f'<font name="Helvetica" size="{chain_size:.2f}" color="#0F172A">{chain_text}</font>'
                             )
                         table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
                     if group_entries:
