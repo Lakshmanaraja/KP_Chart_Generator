@@ -696,6 +696,8 @@ def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved
             location_entries = []
             for house in (target, previous):
                 for entry in details.get("location", {}).get(house, []):
+                    if str(entry.get("planet", "")).strip().casefold() == "moon":
+                        continue
                     for transit_house, planets in raw["planets_by_bhava"].items():
                         for crossing_start, crossing_end in planets.get(entry["planet"], []):
                             a = max(start_jd, float(entry["start"]), crossing_start)
