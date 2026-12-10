@@ -72,6 +72,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         keep_group_headers = [("NOSPLIT", (0, 0), (0, 2))]
         card_ranges = []
         transit_row_styles = []
+        planet_group_styles = []
         card_start = None
         active_card = None
         for caption, key in (
@@ -115,7 +116,20 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                     ordered_entries.append((item, True))
                     remaining.remove(item)
             ordered_entries.extend((item, True) for item in remaining)
+            planet_group_start = None
             for entry, is_transit in ordered_entries:
+                if key != "transit" and not is_transit:
+                    if planet_group_start is not None:
+                        planet_group_styles.append(("BOX", (0, planet_group_start), (-1, len(table_rows) - 1), 0.8, colors.HexColor("#94A3B8")))
+                        gap = len(table_rows)
+                        table_rows.append([""])
+                        planet_group_styles.extend([
+                            ("BACKGROUND", (0, gap), (-1, gap), colors.white),
+                            ("LINEBELOW", (0, gap), (-1, gap), 0, colors.white),
+                            ("TOPPADDING", (0, gap), (-1, gap), 5),
+                            ("BOTTOMPADDING", (0, gap), (-1, gap), 5),
+                        ])
+                    planet_group_start = len(table_rows)
                 kind = str(entry.get("type", ""))
                 polarity = str(entry.get("polarity", ""))
                 date_label = escape(str(entry.get("dateLabel", ""))).replace(" ", "&#160;")
@@ -152,6 +166,8 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 if secondary_line:
                     detail_lines.append(secondary_line)
                 table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
+            if planet_group_start is not None:
+                planet_group_styles.append(("BOX", (0, planet_group_start), (-1, len(table_rows) - 1), 0.8, colors.HexColor("#94A3B8")))
             keep_group_headers.append(("NOSPLIT", (0, group_header_row), (0, group_header_row + 1)))
         if card_start is not None:
             card_ranges.append((card_start, len(table_rows) - 1))
@@ -176,6 +192,7 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
             *keep_group_headers,
             *card_styles,
             *transit_row_styles,
+            *planet_group_styles,
         ])))
         rows[-1].spaceAfter = 18
     return rows
