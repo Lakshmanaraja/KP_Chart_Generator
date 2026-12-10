@@ -70,6 +70,9 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
         ]))
         table_rows = [[header]]
         keep_group_headers = [("NOSPLIT", (0, 0), (0, 2))]
+        card_ranges = []
+        card_start = None
+        active_card = None
         for caption, key in (
             ("Transit", "transit"),
             ("DBA Location", "dbaLocation"),
@@ -86,6 +89,14 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                 entries = topic.get(detail_key) or topic.get(key, [])
             if not entries:
                 continue
+            card_name = "Transit" if key == "transit" else "DBA Location" if key in {"dbaLocation", "dbaLocationTransitEntries"} else "DBA Cuspal Links"
+            if card_name != active_card:
+                if card_start is not None:
+                    card_ranges.append((card_start, len(table_rows) - 1))
+                    table_rows.append([""])
+                active_card = card_name
+                card_start = len(table_rows)
+            caption = caption.replace("DBA Location (Transit)", "Transit location").replace("DBA Cuspal Link (Transit)", "Transit cuspal links").replace("DBA Location", "DBA Location · Natal").replace("DBA Cuspal Link", "DBA Cuspal Links · Natal")
             caption_style = ParagraphStyle(
                 f"Annual source caption {caption}", fontName="Helvetica-Bold", fontSize=11.25,
                 leading=14, textColor=BLUE, spaceBefore=11,
@@ -126,16 +137,28 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                     detail_lines.append(secondary_line)
                 table_rows.append([Paragraph("<br/>".join(detail_lines), DBA_ENTRY)])
             keep_group_headers.append(("NOSPLIT", (0, group_header_row), (0, group_header_row + 1)))
+        if card_start is not None:
+            card_ranges.append((card_start, len(table_rows) - 1))
+        card_styles = []
+        for first, last in card_ranges:
+            card_styles.extend([
+                ("BOX", (0, first), (-1, last), 0.6, RULE),
+                ("BACKGROUND", (0, first), (-1, first), PALE_BLUE),
+                ("LINEBEFORE", (0, first), (0, last), 1.5, BLUE),
+                ("TOPPADDING", (0, first), (-1, first), 8),
+                ("BOTTOMPADDING", (0, last), (-1, last), 8),
+            ])
         if len(table_rows) == 1:
             continue
         rows.append(Table(table_rows, colWidths=[width], style=TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#E2E8F0")),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
             ("TOPPADDING", (0, 0), (-1, -1), 3.5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
             *keep_group_headers,
+            *card_styles,
         ])))
         rows[-1].spaceAfter = 18
     return rows
