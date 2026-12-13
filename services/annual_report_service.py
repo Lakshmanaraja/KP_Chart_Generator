@@ -21,7 +21,7 @@ from services.chart_service import compute_kp_json
 from services.dasa_service import (
     calculate_antaras, calculate_bhuktis, calculate_pratyantaras, compute_major_dasha,
 )
-from services.planet_lord_summary_service import _calculate as calculate_planet_summary
+from services.planet_lord_summary_service import PLANET_ABBREVIATIONS, _calculate as calculate_planet_summary
 from utils.constants import PLANETS
 from utils.date_utils import to_julian_day
 
@@ -35,6 +35,24 @@ MIN_PERIOD_DAYS = 15
 MIN_DBA_PERIOD_DAYS = 15
 LONG_STAY_TRANSIT_PLANETS = frozenset({"Jupiter", "Saturn", "Rahu", "Ketu"})
 logger = logging.getLogger(__name__)
+
+
+def _cuspal_link_display(row: dict[str, object]) -> str:
+    """Match the Planet Lord Summary's separate cuspal-link cells, without location."""
+    planet = str(row.get("planet_name") or "")
+    anchor = PLANET_ABBREVIATIONS.get(planet, planet).upper()
+    cells = [anchor]
+    for lord_key, bhava_key in (
+        ("nl_lord", "nl_bhavas"), ("su_lord", "su_bhavas"),
+        ("ss_lord", "ss_bhavas"), ("sk_lord", "sk_bhavas"),
+    ):
+        lord = str(row.get(lord_key) or "")
+        bhavas = row.get(bhava_key) or []
+        cells.append(
+            f"{PLANET_ABBREVIATIONS.get(lord, lord)}({'-'.join(str(value) for value in bhavas)})"
+            if lord and bhavas else ""
+        )
+    return " - ".join(cells)
 
 ANNUAL_TOPICS = (
     ("Relationship with spouse", "Spouse outlook", "These periods describe the astrological outlook for your relationship with your spouse.", (
@@ -723,7 +741,7 @@ def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved
                     if not summary:
                         continue
                     links = sorted({int(value) for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas") for value in summary.get(field, [])})
-                    cuspal_entries.append({**{key: value for key, value in entry.items() if key not in {"cuspalLink", "linkedBhava"}}, "type": "snapshot", "dateLabel": local_time(jd).strftime('%d %b'), "snapshotLocal": local_time(jd).isoformat(), "snapshot": local_time(jd).strftime('%d %b'), "cuspalChain": summary["cuspal_link_value"], "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
+                    cuspal_entries.append({**{key: value for key, value in entry.items() if key not in {"cuspalLink", "linkedBhava"}}, "type": "snapshot", "dateLabel": local_time(jd).strftime('%d %b'), "snapshotLocal": local_time(jd).isoformat(), "snapshot": local_time(jd).strftime('%d %b'), "cuspalChain": _cuspal_link_display(summary), "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
             topic["dbaCuspalTransitSnapshots"] = _dedupe_sort_dba_entries(cuspal_entries)
     return calendar_by_month
 
@@ -854,7 +872,7 @@ def calculate_annual_transits(
             if row.get("location") is not None
         }
         natal_location_chains = {row["planet_name"]: row.get("location_value", "") for row in summary["rows"]}
-        natal_cuspal_chains = {row["planet_name"]: row.get("cuspal_link_value", "") for row in summary["rows"]}
+        natal_cuspal_chains = {row["planet_name"]: _cuspal_link_display(row) for row in summary["rows"]}
         natal_cuspal_interlinks = {
             row["planet_name"]: sorted({
                 int(bhava)
