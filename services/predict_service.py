@@ -377,7 +377,7 @@ def _prediction_significators(
             bhava_text = ",".join(str(value) for value in linked_planet_bhavas) if linked_planet_bhavas else "-"
             values.append(f"{abbreviation}({bhava_text})")
         combined_values[planet] = "-".join(values)
-        cuspal_link_values[planet] = row.get("cuspal_link_value") or "-".join(values[1:])
+        cuspal_link_values[planet] = row.get("cuspal_link_value", "")
 
     for bhava in bhavas:
         located: list[str] = []

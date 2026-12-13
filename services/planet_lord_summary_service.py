@@ -130,7 +130,10 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
         nakshatra_lord = item.get("nakshatra_lord")
         # NL has no cuspal-link bhavas; do not derive them from location or signatures.
         nl_bhavas = []
-        cuspal_parts = [location_entry(planet["planet_name"], primary=True)]
+        # Cuspal Link is independent of Location: preserve the same four
+        # aligned lord slots everywhere (NL, SU, SS, SK) and never prefix PL's
+        # location value here. The PL/location value is exposed separately.
+        cuspal_parts = []
         for lord_field, summary_field in (
             ("nakshatra_lord", "nl"),
             ("sub_lord", "su"),
@@ -149,11 +152,13 @@ def _calculate(extras: dict[str, Any], options: PlanetLordSummaryRequest) -> dic
             lord_abbr = PLANET_ABBREVIATIONS.get(str(lord), str(lord))
             bhava_text = ",".join(str(value) for value in bhavas) if bhavas else "-"
             cuspal_parts.append(f"{lord_abbr}({bhava_text})")
+        cuspal_link_value = "-".join(cuspal_parts)
         rows.append({
             "planet_name": planet["planet_name"], "location": row_location,
             "location_value": location_value,
             "location_columns": location_columns,
-            "cuspal_link_value": "-".join(cuspal_parts),
+            "cuspal_link_value": cuspal_link_value,
+            "cuspal_link_columns": dict(zip(("nl", "su", "ss", "sk"), cuspal_parts)),
             "nl_lord": nakshatra_lord, "nl_bhavas": nl_bhavas,
             "su_lord": su["lord"], "su_bhavas": su["bhavas"],
             "ss_lord": ss["lord"], "ss_bhavas": ss["bhavas"],
