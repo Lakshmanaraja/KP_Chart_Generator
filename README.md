@@ -114,7 +114,7 @@ and a JSON body with the selected saved birth chart's ID:
 }
 ```
 
-Allowed years are 2026 and 2027. Omit `year` for 2027. The API validates the
+Any calendar year from 1 through 9998 is accepted. Omit `year` for 2027. The API validates the
 user's token and chart access in Supabase before loading the birth details.
 The response is a PDF attachment with the year on the cover. Page 2 starts the
 consolidated bhava transit table. The six outlook sections follow the table,

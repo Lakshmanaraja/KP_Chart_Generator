@@ -6,7 +6,7 @@ from uuid import UUID
 
 class AnnualReportRequest(BaseModel):
     chart_id: UUID
-    year: Literal[2026, 2027] = 2027
+    year: int = Field(default=2027, ge=1, le=9998)
     version: Literal["mobile", "desktop"] = "desktop"
     calendar_labels: dict[int, str] | None = None
     cover_pdf_base64: str | None = None

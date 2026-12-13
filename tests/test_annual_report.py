@@ -48,14 +48,14 @@ def client():
     return TestClient(app)
 
 
-def test_report_requires_bearer_token_and_rejects_unsupported_year(client):
+def test_report_requires_bearer_token_and_rejects_invalid_year(client):
     assert client.post("/predict/api/annual-report", json={"chart_id": CHART_ID}).status_code == 401
     assert client.post(
-        "/predict/api/annual-report", json={"chart_id": CHART_ID, "year": 2028},
+        "/predict/api/annual-report", json={"chart_id": CHART_ID, "year": 0},
     ).status_code == 422
 
 
-@pytest.mark.parametrize("request_year, expected_year", [({}, 2027), ({"year": 2026}, 2026)])
+@pytest.mark.parametrize("request_year, expected_year", [({}, 2027), ({"year": 2026}, 2026), ({"year": 2028}, 2028)])
 def test_annual_report_pdf(client, request_year, expected_year):
     with patch("routers.predict.read_authorized_client", return_value=CHART) as read:
         response = client.post(
