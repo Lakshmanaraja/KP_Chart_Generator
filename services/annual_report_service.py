@@ -853,6 +853,7 @@ def calculate_annual_transits(
             for row in summary["rows"]
             if row.get("location") is not None
         }
+        natal_location_chains = {row["planet_name"]: row.get("location_value", "") for row in summary["rows"]}
         natal_cuspal_chains = {row["planet_name"]: row.get("cuspal_link_value", "") for row in summary["rows"]}
         natal_cuspal_interlinks = {
             row["planet_name"]: sorted({
@@ -945,7 +946,7 @@ def calculate_annual_transits(
         if house is not None:
             dba_bhavas[house].append((jd_start, jd_end))
             dba_rows.append((house, dasa_planet, level, planet, jd_start, jd_end))
-            dba_location_details[house].append({**detail, "natalBhava": house})
+            dba_location_details[house].append({**detail, "natalBhava": house, "natalLocationChain": natal_location_chains.get(planet, "")})
         cuspal_links = natal_cuspal_interlinks.get(planet, [])
         for interlinked_bhava in cuspal_links:
             dba_cuspal_bhavas[interlinked_bhava].append((jd_start, jd_end))

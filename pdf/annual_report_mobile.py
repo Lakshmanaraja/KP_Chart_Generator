@@ -191,7 +191,8 @@ def _calendar_topic_rows(month: dict[str, object], width: float) -> list[Table]:
                                 value_parts.append(f"Transit Bhava {entry['transitBhava']}")
                             elif not is_transit and entry.get("natalBhava") is not None:
                                 value_parts.append(f"Bhava {entry['natalBhava']}")
-                        cuspal_chain = str(entry.get("cuspalChain") if is_transit else entry.get("natalCuspalChain") or "")
+                        chain_key = "natalLocationChain" if key == "dbaLocation" else "cuspalChain" if is_transit else "natalCuspalChain"
+                        cuspal_chain = str(entry.get(chain_key) or "")
                         row_label = "Transit" if is_transit else "Natal"
                         detail_lines = [
                             f'<font color="#475569"><b>{row_label} · </b></font>'
