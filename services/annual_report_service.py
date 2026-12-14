@@ -21,7 +21,7 @@ from services.chart_service import compute_kp_json
 from services.dasa_service import (
     calculate_antaras, calculate_bhuktis, calculate_pratyantaras, compute_major_dasha,
 )
-from services.planet_lord_summary_service import PLANET_ABBREVIATIONS, _calculate as calculate_planet_summary
+from services.planet_lord_summary_service import _calculate as calculate_planet_summary
 from utils.constants import PLANETS
 from utils.date_utils import to_julian_day
 
@@ -39,20 +39,7 @@ logger = logging.getLogger(__name__)
 
 def _cuspal_link_display(row: dict[str, object]) -> str:
     """Match the Planet Lord Summary's separate cuspal-link cells, without location."""
-    planet = str(row.get("planet_name") or "")
-    anchor = PLANET_ABBREVIATIONS.get(planet, planet).upper()
-    cells = [anchor]
-    for lord_key, bhava_key in (
-        ("nl_lord", "nl_bhavas"), ("su_lord", "su_bhavas"),
-        ("ss_lord", "ss_bhavas"), ("sk_lord", "sk_bhavas"),
-    ):
-        lord = str(row.get(lord_key) or "")
-        bhavas = row.get(bhava_key) or []
-        cells.append(
-            f"{PLANET_ABBREVIATIONS.get(lord, lord)}({'-'.join(str(value) for value in bhavas)})"
-            if lord and bhavas else ""
-        )
-    return " - ".join(cells)
+    return str(row.get("cuspal_link_value") or "")
 
 ANNUAL_TOPICS = (
     ("Relationship with spouse", "Spouse outlook", "These periods describe the astrological outlook for your relationship with your spouse.", (
@@ -699,6 +686,14 @@ def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved
     if not raw:
         return calendar_by_month
     snapshots = {}
+    def summary_at(jd):
+        cache_key = round(jd, 7)
+        if cache_key not in snapshots:
+            moment = local_time(jd)
+            transit_chart = compute_kp_json(moment.strftime("%Y-%m-%d"), moment.strftime("%H:%M:%S"), float(saved["latitude"]), float(saved["longitude"]), moment.utcoffset().total_seconds() / 3600, saved.get("ayanamsa") or "Lahiri")
+            options = PlanetLordSummaryRequest(date_of_birth=saved["date_of_birth"], time_of_birth="00:00:00", latitude=float(saved["latitude"]), longitude=float(saved["longitude"]), timezone=0)
+            snapshots[cache_key] = {row["planet_name"]: row for row in calculate_planet_summary({"cusps": raw["cusps"], "planets": transit_chart["planets"]}, options)["rows"]}
+        return snapshots[cache_key]
     for month_number, month in enumerate(calendar_by_month, 1):
         month_start = datetime(year, month_number, 1)
         month_end = datetime(year + 1, 1, 1) if month_number == 12 else datetime(year, month_number + 1, 1)
@@ -723,24 +718,20 @@ def add_dba_transit_calendar(calendar_by_month, year, details, local_time, saved
                             if b <= a:
                                 continue
                             formatted = _calendar_dba_entries(year, month_number, [{**entry, "start": a, "end": b}], local_time, _transit_polarity(target, [transit_house]))
+                            transit_row = summary_at(a).get(entry["planet"], {})
                             for item in formatted:
-                                item.update({"transitBhava": transit_house, "startLocal": local_time(a).isoformat(), "endExclusiveLocal": local_time(b).isoformat()})
+                                item.update({"transitBhava": transit_house, "startLocal": local_time(a).isoformat(), "endExclusiveLocal": local_time(b).isoformat(), "transitLocationChain": transit_row.get("location_value", "")})
                             location_entries.extend(formatted)
             topic["dbaLocationTransitEntries"] = _dedupe_sort_dba_entries(location_entries)
             cuspal_entries = []
             listed = topic.get("dbaCuspalLinkEntries", [])
             for endpoint, jd in (("Month start", start_jd), ("Month end", end_jd - 1 / 86400)):
-                cache_key = (month_number, endpoint)
-                if cache_key not in snapshots:
-                    moment = local_time(jd)
-                    transit_chart = compute_kp_json(moment.strftime("%Y-%m-%d"), moment.strftime("%H:%M:%S"), float(saved["latitude"]), float(saved["longitude"]), moment.utcoffset().total_seconds() / 3600, saved.get("ayanamsa") or "Lahiri")
-                    options = PlanetLordSummaryRequest(date_of_birth=saved["date_of_birth"], time_of_birth="00:00:00", latitude=float(saved["latitude"]), longitude=float(saved["longitude"]), timezone=0)
-                    snapshots[cache_key] = {row["planet_name"]: row for row in calculate_planet_summary({"cusps": raw["cusps"], "planets": transit_chart["planets"]}, options)["rows"]}
+                transit_rows = summary_at(jd)
                 for entry in listed:
-                    summary = snapshots[cache_key].get(entry.get("planet"))
+                    summary = transit_rows.get(entry.get("planet"))
                     if not summary:
                         continue
-                    links = sorted({int(value) for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas") for value in summary.get(field, [])})
+                    links = sorted({int(value) for field in ("nl", "su", "ss", "sk") for value in summary.get("cuspal_link_bhavas", {}).get(field, [])})
                     cuspal_entries.append({**{key: value for key, value in entry.items() if key not in {"cuspalLink", "linkedBhava"}}, "type": "snapshot", "dateLabel": local_time(jd).strftime('%d %b'), "snapshotLocal": local_time(jd).isoformat(), "snapshot": local_time(jd).strftime('%d %b'), "cuspalChain": _cuspal_link_display(summary), "transitCuspalValues": summary, "polarity": _transit_polarity(target, links)})
             topic["dbaCuspalTransitSnapshots"] = _dedupe_sort_dba_entries(cuspal_entries)
     return calendar_by_month
@@ -876,9 +867,9 @@ def calculate_annual_transits(
         natal_cuspal_interlinks = {
             row["planet_name"]: sorted({
                 int(bhava)
-                for field in ("su_bhavas", "ss_bhavas", "sk_bhavas")
-                for bhava in (row.get(field) or [])
-            } - ({int(row["location"])} if row.get("location") is not None else set()))
+                for field in ("su", "ss", "sk")
+                for bhava in (row.get("cuspal_link_bhavas", {}).get(field) or [])
+            })
             for row in summary["rows"]
         }
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, swe.Error) as exc:

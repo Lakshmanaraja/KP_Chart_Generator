@@ -366,7 +366,7 @@ def _prediction_significators(
         ("sk_lord", "sk_bhavas"),
     )
     for planet, row in planet_rows.items():
-        location_values[planet] = row.get("location_value") or f"{PLANET_ABBREVIATIONS.get(planet, planet).upper()}({row.get('location', '-')})"
+        location_values[planet] = row.get("location_value", "")
         values = [location_values[planet]]
         for lord_field, bhava_field in lord_columns:
             lord = row.get(lord_field)
@@ -391,8 +391,8 @@ def _prediction_significators(
             # represented by Location above; Cuspal Links use NL, SU, SS, SK.
             linked_bhavas = {
                 int(value)
-                for field in ("nl_bhavas", "su_bhavas", "ss_bhavas", "sk_bhavas")
-                for value in (row.get(field) or [])
+                for field in ("nl", "su", "ss", "sk")
+                for value in (row.get("cuspal_link_bhavas", {}).get(field) or [])
             }
             if bhava in linked_bhavas:
                 interlinked.append(planet)
