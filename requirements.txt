@@ -7,7 +7,7 @@ redis
 supabase
 pydantic>=2.10.0
 requests==2.32.3
-reportlab==4.2.5
+reportlab==4.4.10
 pillow==11.1.0
 pypdf>=5.0.0
 pytest==8.3.4
@@ -17,3 +17,5 @@ psycopg[binary]>=3.2.3
 proto-plus
 chardet<6
 python-dotenv
+
+uharfbuzz>=0.39

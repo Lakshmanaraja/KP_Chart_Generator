@@ -11,6 +11,7 @@ SEED = os.path.join(os.path.dirname(__file__), "tag_mappings_seed.json")
 CONTENT_SQL = """
 SELECT m.tag, COALESCE(m.display_name, m.tag) AS display_name, m.pairs, m.display_order,
        m.match_mode, m.group_name, c.report_type, c.report_text, c.guidance, c.summary_title,
+       c.report_text_ta, c.guidance_ta, c.summary_title_ta, s.name_ta AS section_name_ta,
        s.name AS report_section, s.section_order AS report_section_order, q.bhava_no,
        COALESCE(q.section_order, 0) AS section_order
 FROM report_tag_contents c

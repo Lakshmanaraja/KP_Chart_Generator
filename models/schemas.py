@@ -155,6 +155,7 @@ class PredictionPdfComposeRequest(BaseModel):
 
 
 class ReportRequest(BaseModel):
+    language: str = Field("en", pattern="^(en|ta)$")
     name: str = Field(..., min_length=1, max_length=100)
     date_of_birth: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", examples=["1990-05-21"])
     time_of_birth: str = Field(..., pattern=r"^\d{2}:\d{2}(:\d{2})?$", examples=["14:30:00"])

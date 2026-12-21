@@ -127,10 +127,14 @@ def build_report(chart: dict, mappings: List[dict], topics: Optional[List[str]] 
         bucket.setdefault(sec, [[] for _ in range(7)])[tier_idx(m["tag"])].append({
             "text": text, "summary_title": title,
             "guidance": personalize_pronouns(clean_text(m.get("guidance") or ""), gender),
+            "text_ta": m.get("report_text_ta"),
+            "summary_title_ta": m.get("summary_title_ta"),
+            "guidance_ta": m.get("guidance_ta"),
         })
     titles = [t for t in order if t in bucket]
     prefixes = topic_prefixes(titles)
-    return [{"title": t, "traits": ordered_traits(bucket[t], prefixes[t])} for t in titles]
+    section_tamil = {report_section(m): m.get("section_name_ta") for m in mappings if m.get("section_name_ta")}
+    return [{"title": t, "title_ta": section_tamil.get(t), "traits": ordered_traits(bucket[t], prefixes[t])} for t in titles]
 
 
 def clean_text(text: str) -> str:
