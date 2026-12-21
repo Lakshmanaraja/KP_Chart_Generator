@@ -39,7 +39,14 @@ def _pdf(req: ReportRequest):
     if req.language == "ta" and req.report_type == "understanding_child":
         from pdf.mobile_report_ta import render_saved_tamil as mobile_tamil
         from pdf.desktop_report_ta import render_saved_tamil as desktop_tamil
-        return (mobile_tamil if req.version == "mobile" else desktop_tamil)(sections, client)
+        try:
+            return (mobile_tamil if req.version == "mobile" else desktop_tamil)(sections, client)
+        except RuntimeError as exc:
+            if "libraqm" not in str(exc):
+                raise
+            # Keep generation available on hosts without Pillow's shaping support.
+            from pdf.child_tamil_report import render_tamil_child
+            return render_tamil_child(sections, client, mobile=req.version == "mobile")
     if req.version == "mobile":
         return render_mobile_pdf(sections, client, req.text_source)
     else:
