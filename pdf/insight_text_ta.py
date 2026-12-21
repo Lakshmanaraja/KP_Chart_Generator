@@ -45,7 +45,8 @@ def title_lines(trait, pt, width):
     title = insight_title(trait)
     if not title:
         return []
-    return simpleSplit(title, "TamilBold", pt + 0.5, width) or [title]
+    # Reserve a small margin for shaped Tamil glyphs.
+    return simpleSplit(title, "TamilBold", pt + 0.5, width * 0.90) or [title]
 
 
 def title_height(trait, pt, width):

@@ -44,7 +44,7 @@ TEXT_W = WIDTH - INDENT - CODE_COL - PAD
 
 
 def wrap(s, pt, width, bold=False):
-    return simpleSplit(s or "", "TamilBold" if bold else "Tamil", pt, width) or [""]
+    return simpleSplit(s or "", "TamilBold" if bold else "Tamil", pt, width * 0.90) or [""]
 
 
 def report_title(text_source: str = "report") -> str:
