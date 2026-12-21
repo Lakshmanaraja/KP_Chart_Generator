@@ -37,8 +37,9 @@ def _pdf(req: ReportRequest):
     client = {"name": req.name, "date_of_birth": req.date_of_birth, "time_of_birth": req.time_of_birth,
               "place": req.place, "timezone": f"UTC{'+' if tz >= 0 else ''}{tz:g}"}
     if req.language == "ta" and req.report_type == "understanding_child":
-        from pdf.child_tamil_report import render_tamil_child
-        return render_tamil_child(sections, client, mobile=req.version == "mobile")
+        from pdf.mobile_report_ta import render_saved_tamil as mobile_tamil
+        from pdf.desktop_report_ta import render_saved_tamil as desktop_tamil
+        return (mobile_tamil if req.version == "mobile" else desktop_tamil)(sections, client)
     if req.version == "mobile":
         return render_mobile_pdf(sections, client, req.text_source)
     else:
