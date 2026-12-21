@@ -8,7 +8,7 @@ Uses the same standard Helvetica family as the rest of the report.
 """
 from html import escape
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph
+from pdf.tamil_layout_support import TamilParagraph as Paragraph
 
 FONT = "Tamil"
 

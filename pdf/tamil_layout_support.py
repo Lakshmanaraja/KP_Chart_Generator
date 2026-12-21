@@ -7,13 +7,81 @@ def register():
     for name, file in [("Tamil","NotoSansTamil-Regular.ttf"),("TamilBold","NotoSansTamil-Bold.ttf")]:
         if name not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(TTFont(name, str(Path(__file__).parent / "fonts" / file), shapable=True))
+
+from io import BytesIO
+from PIL import Image, ImageDraw, ImageFont, features
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import Flowable
+from html import unescape
+import re
+from functools import lru_cache
+
+SCALE = 4
+@lru_cache(maxsize=128)
+def font(bold, size):
+    if not features.check("raqm"):
+        raise RuntimeError("Tamil rendering requires Pillow with libraqm")
+    path = Path(__file__).parent / "fonts" / ("NotoSansTamil-Bold.ttf" if bold else "NotoSansTamil-Regular.ttf")
+    return ImageFont.truetype(str(path), round(size * SCALE), layout_engine=ImageFont.Layout.RAQM)
+
+def measure(text, size, bold=False):
+    return font(bold, size).getlength(str(text)) / SCALE
+
+def lines_for(text, size, width, bold=False):
+    result = []
+    for paragraph in str(text).split("\n"):
+        line = ""
+        for word in paragraph.split():
+            candidate = (line + " " + word).strip()
+            if line and measure(candidate, size, bold) > width:
+                result.append(line)
+                line = word
+            else:
+                line = candidate
+        result.append(line)
+    return result or [""]
+
+def paint(c, text, x, baseline, size, bold, color, align="left"):
+    text = str(text)
+    ft = font(bold, size)
+    box = ft.getbbox(text, anchor="ls")
+    if box[2] <= box[0] or box[3] <= box[1]:
+        return
+    width = ft.getlength(text) / SCALE
+    if align == "center": x -= width / 2
+    if align == "right": x -= width
+    im = Image.new("RGBA", (box[2]-box[0]+4, box[3]-box[1]+4))
+    rgb = color.rgb() if hasattr(color, "rgb") else (0,0,0)
+    fill = tuple(round(v*255) for v in rgb) + (255,)
+    ImageDraw.Draw(im).text((2-box[0], 2-box[1]), text, font=ft, fill=fill, anchor="ls")
+    c.drawImage(ImageReader(im), x + (box[0]-2)/SCALE,
+                baseline - (box[3]+2)/SCALE, im.width/SCALE, im.height/SCALE, mask="auto")
+
 class TamilCanvas(Canvas):
-    def drawString(self, *args, **kwargs):
-        kwargs["shaping"] = True
-        return super().drawString(*args, **kwargs)
-    def drawCentredString(self, *args, **kwargs):
-        kwargs["shaping"] = True
-        return super().drawCentredString(*args, **kwargs)
-    def drawRightString(self, *args, **kwargs):
-        kwargs["shaping"] = True
-        return super().drawRightString(*args, **kwargs)
+    def _text(self, x, y, text, align, method, kwargs):
+        if any("\u0b80" <= ch <= "\u0bff" for ch in str(text)):
+            paint(self, text, x, y, self._fontsize, "Bold" in self._fontname,
+                  self._fillColorObj, align)
+        else:
+            kwargs["shaping"] = True
+            method(x, y, text, **kwargs)
+    def drawString(self, x, y, text, **kwargs):
+        self._text(x,y,text,"left",super().drawString,kwargs)
+    def drawCentredString(self, x, y, text, **kwargs):
+        self._text(x,y,text,"center",super().drawCentredString,kwargs)
+    def drawRightString(self, x, y, text, **kwargs):
+        self._text(x,y,text,"right",super().drawRightString,kwargs)
+
+class TamilParagraph(Flowable):
+    def __init__(self, text, style):
+        super().__init__()
+        self.text = unescape(str(text).replace("<br/>", "\n"))
+        self.style = style
+    def wrap(self, width, height):
+        self.lines = lines_for(self.text, self.style.fontSize, width)
+        self.width, self.height = width, len(self.lines)*self.style.leading
+        return self.width, self.height
+    def draw(self):
+        for i, line in enumerate(self.lines):
+            paint(self.canv, line, 0, self.height - self.style.fontSize - i*self.style.leading,
+                  self.style.fontSize, False, self.style.textColor)
