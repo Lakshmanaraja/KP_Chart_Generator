@@ -16,8 +16,8 @@ from html import unescape
 import re
 from functools import lru_cache
 
-SCALE = 4
-@lru_cache(maxsize=128)
+SCALE = 2
+@lru_cache(maxsize=24)
 def font(bold, size):
     if not features.check("raqm"):
         raise RuntimeError("Tamil rendering requires Pillow with libraqm")
