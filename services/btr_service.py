@@ -33,7 +33,6 @@ def _dt_planets_between(start_lord, end_lord):
     """Return Vimshottari lords after start through end, wrapping as needed."""
     start = _planet_name(start_lord)
     end = _planet_name(end_lord)
-    print(f"Calculating planets between {start} and {end}")
     if start not in VIM_ORDER or end not in VIM_ORDER:
         return []
 
@@ -68,7 +67,6 @@ def calc_primary_pl_and_loc_pl(houses,planets,isPrimaryPL=1,isLoc=1,isDT=1):
     loc_list = {}
 
     ordered_houses = sorted(houses, key=lambda x: x["house_id"])
-    print(f"Ordered Houses: {[h['house_id'] for h in ordered_houses]}")
     for index, h in enumerate(ordered_houses):
         
         pl_list = [h['nakshatra_lord'],h['sub_lord'],h['sub_sub_lord']]
@@ -76,7 +74,6 @@ def calc_primary_pl_and_loc_pl(houses,planets,isPrimaryPL=1,isLoc=1,isDT=1):
         #if len(set(pl_list)) < 3:
         pl_list.extend([h['sub_sub_sub_lord']]) #Filtered SNL
 
-        print(f"Is DT: {isDT}")
         
         if _is_enabled(isDT) and ordered_houses:
             next_house = ordered_houses[(index + 1) % len(ordered_houses)]
@@ -269,10 +266,6 @@ def btr_correction(dateOfBirth:str,originalBirthTime:str,lat:float,lon:float,tz:
         reverse=True
         )
 
-    print(f"Start Time : {start_time.time()}")
-    print(f"End Time : {end_time.time()}")
-    print(f"Total Number of Charts : {len(best_birth_time_list)}" )
-    print(f"len of filtered:{len(all_items_sorted_filtered)}")
 
     results = []
     seen_mismatches = set()  # to track unique mismatch_str
@@ -317,7 +310,6 @@ def bhava_planet_presence_for_questions(dateOfBirth:str,originalBirthTime:str,la
     start_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") - datetime.timedelta(minutes=int(time_range))
     end_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") + datetime.timedelta(minutes=int(time_range))
     step = datetime.timedelta(seconds=int(time_delta))
-    print(step)
     presence = {}
     current = start_time
 
@@ -330,7 +322,6 @@ def bhava_planet_presence_for_questions(dateOfBirth:str,originalBirthTime:str,la
             birth_date, birth_time, lat, lon, tz,
             isPrimaryPL, isLoc, isDT, isConnectedPL, ayan_mode='Lahiri'
         )
-        print(presence_new)
         if (i == 0) :
             presence = presence_new
         else :
