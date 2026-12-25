@@ -195,24 +195,23 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     kpt = _fit(kicker, 8.5, inner * 0.9, True, 6, track)
     tpt = _fit(title, 18, inner * 0.9, True, 10)
     title_lines = wrap(title, tpt, inner, True)
-    spt = 10.5
+    spt = _fit(subtitle, 9.5, inner, False, 7.5)
     subtitle_width = inner - (4 * mm if text_source == "marriage" else 0)
     sub_lines = wrap(subtitle, spt, subtitle_width)
     pad = 5 * mm
-    h1 = pad + kpt + 3 * mm + 3 * mm + LH(tpt) * len(title_lines) - (LH(tpt) - tpt) + 2.5 * mm + LH(spt) * len(sub_lines) + pad - 2 * mm
+    h1 = pad + kpt + 3.5 * mm + 4 * mm + LH(tpt) * len(title_lines) - (LH(tpt) - tpt) + 3.5 * mm + LH(spt) * len(sub_lines) + pad - 2 * mm
     y1 = 32 * mm
     d.card(M, y1, cw, h1)
     y = y1 + pad + kpt
-    c.setFont("TamilBold", kpt); c.setFillColor(MUTED)
     d.text(kicker, x, y, kpt, True, MUTED)
-    y += 2.5 * mm
+    y += 3.5 * mm
     c.setStrokeColor(ACCENT); c.setLineWidth(1.4)
     c.line(x, H - y, x + 9 * mm, H - y)
-    y += 3.5 * mm + tpt
+    y += 4 * mm + tpt
     for index, line in enumerate(title_lines):
         if index: y += LH(tpt)
         d.text(line, x, y, tpt, True, ACCENT)
-    y += 2 * mm
+    y += 3.5 * mm
     for l in sub_lines:
         y += spt
         d.text(l, x, y, spt, False, MUTED); y += LH(spt) - spt
