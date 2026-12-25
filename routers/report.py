@@ -9,8 +9,11 @@ from models.schemas import ReportRequest
 from services.client_gender_service import resolve_report_gender
 
 from services.report_service import _sections, _pdf, _trait, _topics, NoTraitsFoundError
+import base64
+import io
 import os
 import re
+import time
 
 router = APIRouter(prefix="/report", tags=["Report"])
 
@@ -65,3 +68,71 @@ def character_report(req: ReportRequest = Depends(authorized_report_request), fo
 @router.post("/api/reload-rules", dependencies=[Depends(auth)])
 def reload_rules():
     return {"rules": len(reload_mappings())}
+
+
+_SAMPLE_CACHE: dict[tuple[str, str, int], tuple[float, list[str]]] = {}
+_SAMPLE_TTL_SECONDS = 3600
+
+
+@router.get("/api/sample")
+def sample_report_pages(
+    language: str = Query("en", pattern="^(en|ta)$"),
+    text_source: str = Query("child", pattern="^(report|child)$"),
+    pages: int = Query(4, ge=1, le=6),
+):
+    """Return watermarked JPEG data URLs for the first N pages of the live sample report."""
+    cache_key = (language, text_source, pages)
+    cached = _SAMPLE_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < _SAMPLE_TTL_SECONDS:
+        return Response(
+            content=__import__("json").dumps({"language": language, "text_source": text_source, "pages": cached[1]}),
+            media_type="application/json",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+
+    req = ReportRequest(
+        language=language,
+        name="Anbu Selvan",
+        date_of_birth="2011-01-01",
+        time_of_birth="01:01:01",
+        latitude=11.7401,
+        longitude=78.9597,
+        timezone=5.5,
+        place="Kallakurichi, Tamil Nadu, India",
+        version="mobile",
+        text_source=text_source,
+        gender="male",
+    )
+    pdf_bytes = _pdf(req)
+
+    try:
+        import fitz  # PyMuPDF
+        from PIL import Image, ImageDraw
+    except ImportError as exc:
+        raise HTTPException(503, f"Sample image rendering dependency missing: {exc}")
+
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    rendered: list[str] = []
+    try:
+        for index in range(min(pages, len(doc))):
+            pix = doc[index].get_pixmap(dpi=120, alpha=False)
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples).convert("RGBA")
+            overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            draw = ImageDraw.Draw(overlay)
+            w, h = img.size
+            draw.line([(0, 0), (w, h)], fill=(180, 190, 205, 90), width=1)
+            draw.line([(w, 0), (0, h)], fill=(180, 190, 205, 90), width=1)
+            combined = Image.alpha_composite(img, overlay).convert("RGB")
+            buf = io.BytesIO()
+            combined.save(buf, format="JPEG", quality=82, optimize=True)
+            rendered.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"))
+    finally:
+        doc.close()
+
+    _SAMPLE_CACHE[cache_key] = (now, rendered)
+    return Response(
+        content=__import__("json").dumps({"language": language, "text_source": text_source, "pages": rendered}),
+        media_type="application/json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )

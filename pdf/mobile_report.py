@@ -44,14 +44,14 @@ class _Doc:
         self.client = client or {}
         self.section = "Reading Guide"
 
-    def page(self):
+    def page(self, header: bool = True):
         if self.started:
             self.c.showPage()
         self.started = True
         self.c.setFillColor(BG)
         self.c.rect(0, 0, W, H, stroke=0, fill=1)
         self.y = 12 * mm
-        if self.c.getPageNumber() > 1:
+        if header and self.c.getPageNumber() > 1:
             draw_page_header(self, self.section, self.client.get("name", ""), M, W - 2 * M,
                              H, 6 * mm, 7, MUTED, BORDER)
 
@@ -305,7 +305,7 @@ def _topics(d: _Doc, sections: List[dict]):
                 base_pt=BODY_PT, min_pt=10, gap=GAP,
                 first_available=bottom - 12 * mm - starter_height)
         for page_index, (batch, pt, heights) in enumerate(pages):
-            d.page()
+            d.page(header=(page_index > 0))
             if page_index == 0:
                 draw_section_starter(d, sec["title"], M, w, H, 14.5, 6 * mm, ACCENT, BORDER)
             for t, h in zip(batch, heights):

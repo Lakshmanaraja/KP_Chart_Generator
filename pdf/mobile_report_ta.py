@@ -44,14 +44,14 @@ class _Doc:
         self.client = client or {}
         self.section = 'வாசிப்பு வழிகாட்டி'
 
-    def page(self):
+    def page(self, header: bool = True):
         if self.started:
             self.c.showPage()
         self.started = True
         self.c.setFillColor(BG)
         self.c.rect(0, 0, W, H, stroke=0, fill=1)
         self.y = 12 * mm
-        if self.c.getPageNumber() > 1:
+        if header and self.c.getPageNumber() > 1:
             draw_page_header(self, self.section, self.client.get("name", ""), M, W - 2 * M,
                              H, 6 * mm, 7, MUTED, BORDER)
 
@@ -303,15 +303,16 @@ def _topics(d: _Doc, sections: List[dict]):
         if not sec.get("traits"):
             continue
         d.section = sec["title"]
-        starter_height = section_starter_layout(sec["title"], w, 14.5, 6 * mm)[3]
+        icon_title = sec.get("icon_title") or sec["title"]
+        starter_height = section_starter_layout(sec["title"], w, 14.5, 6 * mm, icon_title=icon_title)[3]
         pages = card_pages(sec["traits"], bottom - 12 * mm,
                 lambda t, size: 2 * PAD + insight_height(t, size, tw, TEXT),
                 base_pt=BODY_PT, min_pt=10, gap=GAP,
                 first_available=bottom - 12 * mm - starter_height)
         for page_index, (batch, pt, heights) in enumerate(pages):
-            d.page()
+            d.page(header=(page_index > 0))
             if page_index == 0:
-                draw_section_starter(d, sec["title"], M, w, H, 14.5, 6 * mm, ACCENT, BORDER)
+                draw_section_starter(d, sec["title"], M, w, H, 14.5, 6 * mm, ACCENT, BORDER, icon_title=icon_title)
             for t, h in zip(batch, heights):
                 d.card(M, d.y, w, h, 3 * mm)
                 d.c.setFillColor(KIND[t["kind"]])
@@ -505,5 +506,5 @@ def render_saved_tamil(sections, client):
             for field in ("summary_title", "guidance"):
                 item[field] = trait.get(field + "_ta") or trait.get(field) or ""
             traits.append(item)
-        localized.append(dict(section, title=section.get("title_ta") or section.get("title") or "", traits=traits))
+        localized.append(dict(section, icon_title=section.get("icon_title") or section.get("title") or "", title=section.get("title_ta") or section.get("title") or "", traits=traits))
     return render_mobile_pdf(localized, client, "child")
