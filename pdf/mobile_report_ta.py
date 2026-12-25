@@ -32,8 +32,8 @@ LH = lambda pt: pt * 1.5  # points
 PARENT_NOTE_TITLE = 'பெற்றோருக்கு ஒரு குறிப்பு'
 PARENT_NOTE_LEAD = 'இந்த அறிக்கை உங்கள் குழந்தையைப் புரிந்துகொள்ள உதவுகிறது.'
 PARENT_NOTE_BODY = (
-    "Our goal is not to enforce pressure, but to help you better understand your child and reduce "
-    "distress from social trends, outside expectations, or differences."
+    "உங்கள் குழந்தைக்கு அழுத்தம் கொடுப்பது எங்கள் நோக்கம் அல்ல. அவர்களை இன்னும் நன்றாகப் புரிந்துகொண்டு, "
+    "சமூகப் போக்குகள், பிறரின் எதிர்பார்ப்புகள், வேறுபாடுகள் ஆகியவற்றால் ஏற்படும் மன உளைச்சலைக் குறைக்க உதவுவதே எங்கள் நோக்கம்."
 )
 
 
