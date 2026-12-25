@@ -24,6 +24,7 @@ def font(bold, size):
     path = Path(__file__).parent / "fonts" / ("NotoSansTamil-Bold.ttf" if bold else "NotoSansTamil-Regular.ttf")
     return ImageFont.truetype(str(path), round(size * SCALE), layout_engine=ImageFont.Layout.RAQM)
 
+@lru_cache(maxsize=4096)
 def measure(text, size, bold=False):
     return font(bold, size).getlength(str(text)) / SCALE
 
@@ -47,15 +48,18 @@ def paint(c, text, x, baseline, size, bold, color, align="left"):
     box = ft.getbbox(text, anchor="ls")
     if box[2] <= box[0] or box[3] <= box[1]:
         return
-    width = ft.getlength(text) / SCALE
+    width = measure(text, size, bold) if align != "left" else 0
     if align == "center": x -= width / 2
     if align == "right": x -= width
     im = Image.new("RGBA", (box[2]-box[0]+4, box[3]-box[1]+4))
     rgb = color.rgb() if hasattr(color, "rgb") else (0,0,0)
     fill = tuple(round(v*255) for v in rgb) + (255,)
     ImageDraw.Draw(im).text((2-box[0], 2-box[1]), text, font=ft, fill=fill, anchor="ls")
-    c.drawImage(ImageReader(im), x + (box[0]-2)/SCALE,
-                baseline - (box[3]+2)/SCALE, im.width/SCALE, im.height/SCALE, mask="auto")
+    try:
+        c.drawImage(ImageReader(im), x + (box[0]-2)/SCALE,
+                    baseline - (box[3]+2)/SCALE, im.width/SCALE, im.height/SCALE, mask="auto")
+    finally:
+        im.close()
 
 class TamilCanvas(Canvas):
     def _text(self, x, y, text, align, method, kwargs):
