@@ -1,0 +1,293 @@
+"""Tamil prediction summary & cover PDF renderer (mobile 95x200mm & desktop A4)."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from io import BytesIO
+import os
+from typing import Any
+
+from reportlab.lib.colors import Color
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+
+from pdf.tamil_layout_support import TamilCanvas, lines_for, paint, register
+
+MOBILE_W, MOBILE_H = 95 * mm, 200 * mm
+LOGO = os.path.join(os.path.dirname(__file__), "logo.png")
+
+rgb = lambda r, g, b: Color(r / 255, g / 255, b / 255)
+BG = rgb(244, 246, 249)
+SURFACE = rgb(255, 255, 255)
+SHADOW = rgb(229, 233, 239)
+TEXT = rgb(30, 41, 59)
+MUTED = rgb(100, 116, 139)
+ACCENT = rgb(7, 42, 125)
+INFO_BG = rgb(239, 246, 255)
+INFO_BORDER = rgb(191, 219, 254)
+BORDER = rgb(213, 221, 231)
+WHATSAPP = rgb(22, 163, 74)
+STRONG_COLOR = rgb(22, 163, 74)
+MOD_COLOR = rgb(212, 160, 23)
+STRONG_BG = rgb(240, 253, 244)
+MOD_BG = rgb(254, 252, 232)
+
+REPORT_COPY_TA = {
+    "marriage": (
+        "திருமணக் காலம் & வாழ்க்கைத்துணை",
+        "திருமண வாய்ப்பு அறிக்கை",
+        "முக்கிய காலங்கள் மற்றும் வாழ்க்கைத்துணை குறித்த வழிகாட்டுதல்",
+    ),
+    "child-birth": (
+        "குழந்தை பிறப்புக் காலம்",
+        "குழந்தை பிறப்புக் கணிப்பு அறிக்கை",
+        "நேரக் குறிகாட்டிகள் மற்றும் குடும்ப வழிகாட்டுதல்",
+    ),
+    "property-guidance": (
+        "சொத்து வாங்கும் காலம்",
+        "சொத்து வழிகாட்டுதல் அறிக்கை",
+        "சொத்து சார்ந்த முக்கிய காலங்கள்",
+    ),
+}
+
+PLANETS_TA = {
+    "Sun": "சூரியன்", "Su": "சூரியன்",
+    "Moon": "சந்திரன்", "Mo": "சந்திரன்",
+    "Mars": "செவ்வாய்", "Ma": "செவ்வாய்",
+    "Mercury": "புதன்", "Me": "புதன்",
+    "Jupiter": "குரு", "Ju": "குரு",
+    "Venus": "சுக்கிரன்", "Ve": "சுக்கிரன்",
+    "Saturn": "சனி", "Sa": "சனி",
+    "Rahu": "ராகு", "Ra": "ராகு",
+    "Ketu": "கேது", "Ke": "கேது",
+}
+
+KIND_TA = {
+    "Transit": "கோசாரம்",
+    "DBA (Dasa)": "திசை",
+    "DBA (Bhukthi)": "புத்தி",
+    "DBA (Antara)": "அந்தரம்",
+}
+
+HORIZON_TA = {
+    "Past": "கடந்த காலம்",
+    "Active Window": "நடப்பு காலம்",
+    "Future": "எதிர்காலம்",
+}
+
+MONTHS_TA = {
+    1: "ஜன", 2: "பிப்", 3: "மார்", 4: "ஏப்", 5: "மே", 6: "ஜூன்",
+    7: "ஜூலை", 8: "ஆக", 9: "செப்", 10: "அக்", 11: "நவ", 12: "டிச",
+}
+
+
+def _fmt_date_ta(raw: str) -> str:
+    try:
+        d = date.fromisoformat(str(raw)[:10])
+        return f"{d.day:02d} {MONTHS_TA[d.month]} {d.year}"
+    except Exception:
+        return str(raw)
+
+
+def _draw_card(c: TamilCanvas, H: float, x: float, y_top: float, w: float, h: float, r: float = 3.5 * mm, fill=SURFACE, border=None, shadow: bool = True):
+    if shadow:
+        c.setFillColor(SHADOW)
+        c.roundRect(x, H - y_top - h - 0.6 * mm, w, h, r, stroke=0, fill=1)
+    c.setFillColor(fill)
+    if border:
+        c.setStrokeColor(border)
+        c.setLineWidth(0.7)
+        c.roundRect(x, H - y_top - h, w, h, r, stroke=1, fill=1)
+    else:
+        c.roundRect(x, H - y_top - h, w, h, r, stroke=0, fill=1)
+
+
+def render_tamil_prediction_cover(client: dict[str, Any], kind: str, version: str = "mobile") -> bytes:
+    """Render a clean Tamil cover page for Marriage, Child Birth, or Property Guidance reports."""
+    register()
+    is_mobile = version == "mobile"
+    W, H = (MOBILE_W, MOBILE_H) if is_mobile else A4
+    M = 4.5 * mm if is_mobile else 16 * mm
+    cw = W - 2 * M
+    x = M + (4 * mm if is_mobile else 8 * mm)
+    inner = cw - (8 * mm if is_mobile else 16 * mm)
+
+    buf = BytesIO()
+    c = TamilCanvas(buf, pagesize=(W, H))
+    c.setFillColor(BG)
+    c.rect(0, 0, W, H, stroke=0, fill=1)
+
+    # Logo & Brand
+    if os.path.exists(LOGO):
+        logo_sz = 11 * mm if is_mobile else 16 * mm
+        top_logo = 21 * mm if is_mobile else 30 * mm
+        c.drawImage(LOGO, W / 2 - logo_sz / 2, H - top_logo, logo_sz, logo_sz, mask="auto")
+    paint(c, "TIME SCIENCE", W / 2, H - (27 * mm if is_mobile else 38 * mm), 15 if is_mobile else 18, True, ACCENT, "center")
+
+    kicker, title, subtitle = REPORT_COPY_TA.get(kind, REPORT_COPY_TA["marriage"])
+
+    # Card 1: Report title
+    k_pt = 8.5 if is_mobile else 10
+    t_pt = 15.5 if is_mobile else 21
+    s_pt = 9.5 if is_mobile else 11.5
+    pad = 5 * mm if is_mobile else 8 * mm
+    t_lines = lines_for(title, t_pt, inner, bold=True)
+    s_lines = lines_for(subtitle, s_pt, inner, bold=False)
+    h1 = pad + k_pt + 4 * mm + 4 * mm + len(t_lines) * (t_pt * 1.4) + 2.5 * mm + len(s_lines) * (s_pt * 1.45) + pad
+    y1 = 33 * mm if is_mobile else 48 * mm
+    _draw_card(c, H, M, y1, cw, h1)
+
+    yy = y1 + pad + k_pt
+    paint(c, kicker, x, H - yy, k_pt, True, MUTED)
+    yy += 3.5 * mm
+    c.setStrokeColor(ACCENT)
+    c.setLineWidth(1.4)
+    c.line(x, H - yy, x + 9 * mm, H - yy)
+    yy += 4.5 * mm + t_pt
+    for line in t_lines:
+        paint(c, line, x, H - yy, t_pt, True, ACCENT)
+        yy += t_pt * 1.4
+    yy += 1.5 * mm
+    for line in s_lines:
+        paint(c, line, x, H - yy, s_pt, False, MUTED)
+        yy += s_pt * 1.45
+
+    # Card 2: Client metadata
+    rows = [
+        ("பிறந்த தேதி", client.get("date_of_birth")),
+        ("பிறந்த நேரம்", client.get("time_of_birth")),
+        ("பிறந்த இடம்", client.get("place")),
+        ("நேர மண்டலம்", client.get("timezone")),
+    ]
+    rows = [(k, str(v)) for k, v in rows if v not in (None, "")]
+    n_pt = 17 if is_mobile else 22
+    name_lines = lines_for(client.get("name", ""), n_pt, inner, bold=True)
+    lbl_w = 29 * mm if is_mobile else 42 * mm
+    val_pt = 8.5 if is_mobile else 10
+    row_lines = [lines_for(v, val_pt, inner - lbl_w, bold=False) for _, v in rows]
+    h2 = pad + 8 + 3 * mm + len(name_lines) * (n_pt * 1.4) + 3 * mm + sum(len(ls) * (val_pt * 1.45) + 1.5 * mm for ls in row_lines) + pad
+    y2 = y1 + h1 + (5 * mm if is_mobile else 8 * mm)
+    _draw_card(c, H, M, y2, cw, h2)
+
+    yy = y2 + pad + 8
+    paint(c, "தயாரிக்கப்பட்டது", x, H - yy, 7.5 if is_mobile else 9, True, MUTED)
+    yy += 3 * mm + n_pt
+    for line in name_lines:
+        paint(c, line, x, H - yy, n_pt, True, ACCENT)
+        yy += n_pt * 1.4
+    if rows:
+        yy += 1 * mm
+        c.setStrokeColor(BORDER)
+        c.setLineWidth(0.5)
+        c.line(x, H - yy, x + inner, H - yy)
+        yy += 3.5 * mm
+        for (k, _), ls in zip(rows, row_lines):
+            paint(c, k, x, H - yy - val_pt * 0.85, 7 if is_mobile else 8.5, False, MUTED)
+            for li in ls:
+                paint(c, li, x + lbl_w, H - yy - val_pt * 0.85, val_pt, False, TEXT)
+                yy += val_pt * 1.45
+            yy += 1.5 * mm
+
+    # Card 3: Author footer
+    fh = 47 * mm if is_mobile else 52 * mm
+    fy = H - (13 * mm if is_mobile else 22 * mm) - fh
+    _draw_card(c, H, M, fy, cw, fh)
+    paint(c, "அறிக்கையைத் தயாரித்தவர்", x, H - (fy + 6 * mm), 8.5 if is_mobile else 9.5, False, MUTED)
+    paint(c, "திரு லட்சுமண்", x, H - (fy + 12.5 * mm), 12.5 if is_mobile else 14, True, ACCENT)
+    paint(c, "Time Science ஆராய்ச்சியாளர் மற்றும் ஜோதிடர்", x, H - (fy + 18 * mm), 8 if is_mobile else 9.5, False, MUTED)
+    for label, ay, url, primary in [
+        ("வாட்ஸ்அப்பில் பேசவும்", 23, "https://wa.me/919176600055", True),
+        ("இணையதளத்தைப் பார்வையிடவும்", 34.5, "https://timescience.org", False),
+    ]:
+        top = fy + ay * mm
+        btn_h = 10 * mm
+        c.setFillColor(WHATSAPP if primary else SURFACE)
+        c.setStrokeColor(BORDER)
+        c.setLineWidth(0.8)
+        c.roundRect(x, H - top - btn_h, inner, btn_h, 2 * mm, stroke=0 if primary else 1, fill=1)
+        paint(c, label, W / 2, H - (top + 6.4 * mm), 10 if is_mobile else 11, True, SURFACE if primary else TEXT, "center")
+        c.linkURL(url, (x, H - top - btn_h, x + inner, H - top), relative=0)
+
+    gen = client.get("generated_on") or datetime.now().strftime("%d-%m-%Y")
+    paint(c, f"உருவாக்கிய தேதி: {gen}", W / 2, 6 * mm if is_mobile else 12 * mm, 8.5 if is_mobile else 9.5, False, MUTED, "center")
+    c.save()
+    return buf.getvalue()
+
+
+def render_tamil_prediction_summary_pdf(
+    items: list[dict[str, Any]],
+    dba: dict[str, Any],
+    kind: str,
+    version: str = "mobile",
+) -> bytes:
+    """Render clean Tamil Strong (>70%) & Moderate (>50%) alignment window summary pages."""
+    register()
+    is_mobile = version == "mobile"
+    W, H = (MOBILE_W, MOBILE_H) if is_mobile else A4
+    M = 6 * mm if is_mobile else 16 * mm
+    cw = W - 2 * M
+    _, title, _ = REPORT_COPY_TA.get(kind, REPORT_COPY_TA["marriage"])
+    period_start = _fmt_date_ta(dba["from_date"])
+    period_end = _fmt_date_ta((date.fromisoformat(dba["end_date_exclusive"]) - timedelta(days=1)).isoformat())
+    research_label = f"ஆய்வுக் காலம்: {period_start} முதல் {period_end} வரை"
+
+    buf = BytesIO()
+    c = TamilCanvas(buf, pagesize=(W, H))
+
+    def new_page_header(section_label: str, accent_color: Color) -> float:
+        c.setFillColor(BG)
+        c.rect(0, 0, W, H, stroke=0, fill=1)
+        y = 10 * mm if is_mobile else 16 * mm
+        t_pt = 13.5 if is_mobile else 17
+        for line in lines_for(title, t_pt, cw, bold=True):
+            paint(c, line, W / 2, H - y - t_pt * 0.85, t_pt, True, ACCENT, "center")
+            y += t_pt * 1.4
+        y += 3 * mm
+        box_h = 9 * mm if is_mobile else 10 * mm
+        _draw_card(c, H, M, y, cw, box_h, r=2 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
+        paint(c, research_label, W / 2, H - (y + box_h / 2 + 2.8), 8.2 if is_mobile else 9.5, True, ACCENT, "center")
+        y += box_h + 5 * mm
+        h_pt = 9.5 if is_mobile else 11.5
+        for line in lines_for(section_label, h_pt, cw, bold=True):
+            paint(c, line, M, H - y - h_pt * 0.85, h_pt, True, accent_color)
+            y += h_pt * 1.4
+        y += 2.5 * mm
+        return y
+
+    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color, card_bg: Color):
+        y = new_page_header(section_label, accent_color)
+        if not rows:
+            paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9 if is_mobile else 10, False, MUTED)
+            return
+        bottom = H - (12 * mm if is_mobile else 18 * mm)
+        card_h = 16 * mm if is_mobile else 18 * mm
+        gap = 2.8 * mm
+        for row in rows:
+            if y + card_h > bottom:
+                c.showPage()
+                y = new_page_header(section_label, accent_color)
+            _draw_card(c, H, M, y, cw, card_h, r=2.5 * mm, fill=card_bg, border=BORDER, shadow=False)
+            # Accent left bar
+            c.setFillColor(accent_color)
+            c.roundRect(M, H - y - card_h, 1.8 * mm, card_h, 0.9 * mm, stroke=0, fill=1)
+            planet_raw = str(row.get("planet", ""))
+            planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
+            kind_raw = str(row.get("kind", ""))
+            kind_ta = KIND_TA.get(kind_raw, kind_raw)
+            horizon_raw = str(row.get("time_horizon", ""))
+            horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
+            date_range = f"{_fmt_date_ta(row.get('start', ''))} – {_fmt_date_ta(row.get('end', ''))}"
+            px = M + 4.5 * mm
+            paint(c, f"{planet_ta} · {kind_ta}", px, H - (y + 5.8 * mm), 9.5 if is_mobile else 10.5, True, TEXT)
+            if horizon_ta:
+                paint(c, horizon_ta, M + cw - 3.5 * mm, H - (y + 5.8 * mm), 7.5 if is_mobile else 8.5, False, MUTED, "right")
+            paint(c, date_range, px, H - (y + 11.8 * mm), 8.5 if is_mobile else 9.5, False, MUTED)
+            y += card_h + gap
+
+    green_items = [r for r in items if r.get("tick_color") == "#16A34A"]
+    orange_items = [r for r in items if r.get("tick_color") != "#16A34A"]
+
+    draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70% வாய்ப்பு)", STRONG_COLOR, STRONG_BG)
+    c.showPage()
+    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50% வாய்ப்பு)", MOD_COLOR, MOD_BG)
+    c.save()
+    return buf.getvalue()

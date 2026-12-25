@@ -1493,6 +1493,42 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
         if request.prediction_item_overrides is not None
         else None
     )
+    if request.language == "ta" and kind in {"marriage", "child-birth", "property-guidance"}:
+        from pdf.prediction_report_ta import render_tamil_prediction_cover, render_tamil_prediction_summary_pdf
+        client = {
+            "name": request.name,
+            "date_of_birth": request.date_of_birth,
+            "time_of_birth": request.time_of_birth,
+            "place": request.place,
+            "timezone": f"UTC{'+' if request.timezone >= 0 else ''}{request.timezone:g}",
+        }
+        try:
+            writer = PdfWriter()
+            if request.part == "all":
+                cover_pdf = render_tamil_prediction_cover(client, kind, request.version)
+                writer.add_page(PdfReader(BytesIO(cover_pdf)).pages[0])
+            if request.part in {"all", "summary"}:
+                summary_pdf = render_tamil_prediction_summary_pdf(core["summary"], dba, kind, request.version)
+                for page in PdfReader(BytesIO(summary_pdf)).pages:
+                    writer.add_page(page)
+            if request.part in {"all", "analysis"}:
+                analysis_pdf = _prediction_pdf_page(
+                    dba, transit, title, request.version, significators, generation_date,
+                    item_overrides=item_overrides,
+                    target_bhavas=target_bhavas,
+                    primary_bhava=target_bhavas[0],
+                    summary_title=summary_title,
+                    part="analysis",
+                    summary_items=core["summary"],
+                )
+                for page in PdfReader(BytesIO(analysis_pdf)).pages:
+                    writer.add_page(page)
+            result = BytesIO()
+            writer.write(result)
+            return result.getvalue()
+        except Exception as exc:
+            raise HTTPException(500, f"Could not assemble Tamil prediction report: {exc}") from None
+
     prediction_pdf = _prediction_pdf_page(
         dba, transit, title, request.version, significators, generation_date,
         item_overrides=item_overrides,
@@ -1541,13 +1577,24 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
         })
         _, _, first_cover_kind, _, _ = settings[first_spec.kind]
         if request.part == "all":
-            cover_pdf = PdfReader(BytesIO(_report_cover(first_request, first_cover_kind)))
-            writer.add_page(cover_pdf.pages[0])
+            if request.language == "ta":
+                from pdf.prediction_report_ta import render_tamil_prediction_cover
+                cover_bytes = render_tamil_prediction_cover({
+                    "name": first_request.name,
+                    "date_of_birth": first_request.date_of_birth,
+                    "time_of_birth": first_request.time_of_birth,
+                    "place": first_request.place,
+                    "timezone": f"UTC{'+' if first_request.timezone >= 0 else ''}{first_request.timezone:g}",
+                }, first_cover_kind, first_request.version)
+                writer.add_page(PdfReader(BytesIO(cover_bytes)).pages[0])
+            else:
+                cover_pdf = PdfReader(BytesIO(_report_cover(first_request, first_cover_kind)))
+                writer.add_page(cover_pdf.pages[0])
 
         summary_pdfs: list[bytes] = []
         analysis_pdfs: list[bytes] = []
         for spec in reports:
-            target_bhavas, bhava_number, _, title, summary_title = settings[spec.kind]
+            target_bhavas, bhava_number, cover_kind, title, summary_title = settings[spec.kind]
             report_request = request.model_copy(update={
                 "from_date": spec.from_date or request.from_date,
                 "duration_years": spec.duration_years,
@@ -1570,12 +1617,18 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                 core["dba"], core["transits"], title, report_request.version, core["significators"],
                 generation_date,
             )
-            summary_pdfs.append(_prediction_pdf_page(
-                *common, target_bhavas=target_bhavas,
-                primary_bhava=target_bhavas[0], summary_title=summary_title,
-                part="summary",
-                summary_items=core["summary"],
-            ))
+            if request.language == "ta":
+                from pdf.prediction_report_ta import render_tamil_prediction_summary_pdf
+                summary_pdfs.append(render_tamil_prediction_summary_pdf(
+                    core["summary"], core["dba"], cover_kind, report_request.version,
+                ))
+            else:
+                summary_pdfs.append(_prediction_pdf_page(
+                    *common, target_bhavas=target_bhavas,
+                    primary_bhava=target_bhavas[0], summary_title=summary_title,
+                    part="summary",
+                    summary_items=core["summary"],
+                ))
             analysis_pdfs.append(_prediction_pdf_page(
                 *common, target_bhavas=target_bhavas,
                 primary_bhava=target_bhavas[0], summary_title=summary_title,

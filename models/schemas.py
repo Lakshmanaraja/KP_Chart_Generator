@@ -92,6 +92,7 @@ class PredictionItemOverride(BaseModel):
 
 
 class PredictionReportRequest(PredictionBirthDetails):
+    language: str = Field("en", pattern="^(en|ta)$")
     name: str = Field(..., min_length=1, max_length=100)
     place: Optional[str] = None
     from_date: Optional[date] = None
