@@ -7,6 +7,7 @@ from collections import defaultdict, Counter, OrderedDict
 from typing import List, Dict, Any
 import ast
 import datetime
+from functools import lru_cache
 
 from services.chart_service import compute_kp_json
 from utils.constants import PLANET_SHORT_NAME_LIST,VIM_ORDER,EPHE_PATH
@@ -29,6 +30,7 @@ def _planet_name(name):
     return _PLANET_NAME_BY_SHORT.get(name.casefold().capitalize())
 
 
+@lru_cache(maxsize=81)
 def _dt_planets_between(start_lord, end_lord):
     """Return Vimshottari lords after start through end, wrapping as needed."""
     start = _planet_name(start_lord)
@@ -206,12 +208,29 @@ def calc_bhava_planet_presence (birth_date:str,birth_time:str,lat:float,lon:floa
     presence,kpjson = calc_bhava_planet_presence_fn(birth_date,birth_time,lat,lon,tz,isPrimaryPL,isLoc,isDT,isConnectedPL,ayan_mode)
     return presence,kpjson
 
+
+MAX_BTR_CHARTS = 2000
+
+
+def _scan_times(original_birth_time, time_delta, time_range):
+    """Yield bounded candidate times, retaining the zero-step single-chart mode."""
+    delta = int(time_delta)
+    radius = int(time_range)
+    if delta < 0 or radius < 0:
+        raise ValueError("time_delta and time_range must be non-negative")
+    count = 1 if delta == 0 else (2 * radius * 60) // delta + 1
+    if count > MAX_BTR_CHARTS:
+        raise ValueError(f"BTR scan exceeds {MAX_BTR_CHARTS} charts; increase time_delta or reduce time_range")
+    start = datetime.datetime.strptime(original_birth_time, "%H:%M:%S") - datetime.timedelta(minutes=radius)
+    for index in range(count):
+        yield start + datetime.timedelta(seconds=index * delta)
+
 def btr_correction(dateOfBirth:str,originalBirthTime:str,lat:float,lon:float,tz:float,time_delta:int,time_range:int,answer_chart:str,planet_order:str,must_not_mismatch:str,isPrimaryPL=1,isLoc=1,isDT = 1,isConnectedPL=0,ayanamsa='Lahiri'):
     birth_date = dateOfBirth
     birth_time = originalBirthTime
     start_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") - datetime.timedelta(minutes=int(time_range))
     end_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") + datetime.timedelta(minutes=int(time_range))
-    step = datetime.timedelta(seconds=int(time_delta))
+    scan_times = _scan_times(originalBirthTime, time_delta, time_range)
 
     answer_list = ast.literal_eval(answer_chart)
     answer_df = pd.DataFrame(answer_list)
@@ -228,8 +247,7 @@ def btr_correction(dateOfBirth:str,originalBirthTime:str,lat:float,lon:float,tz:
     i =0 
 
     #Loop
-    current = start_time
-    while current <= end_time:
+    for current in scan_times:
 
         i = i+1
         birth_time = current.strftime("%H:%M:%S")
@@ -239,9 +257,6 @@ def btr_correction(dateOfBirth:str,originalBirthTime:str,lat:float,lon:float,tz:
         percentage ,mismatch_locations, mismatch_values = compare_with_answer(df,answer_df)
         best_birth_time_list.setdefault(i,[]).append((birth_time,mismatch_locations,percentage,mismatch_values))
 
-        if (step == datetime.timedelta(seconds=0)):
-            break
-        current += step
 
     
 
@@ -309,13 +324,12 @@ def bhava_planet_presence_for_questions(dateOfBirth:str,originalBirthTime:str,la
     birth_date = dateOfBirth
     start_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") - datetime.timedelta(minutes=int(time_range))
     end_time = datetime.datetime.strptime(originalBirthTime, "%H:%M:%S") + datetime.timedelta(minutes=int(time_range))
-    step = datetime.timedelta(seconds=int(time_delta))
+    scan_times = _scan_times(originalBirthTime, time_delta, time_range)
     presence = {}
-    current = start_time
 
     i = 0
 
-    while current <= end_time:
+    for current in scan_times:
         
         birth_time = current.strftime("%H:%M:%S")
         presence_new,_ = calc_bhava_planet_presence_fn(
@@ -328,9 +342,6 @@ def bhava_planet_presence_for_questions(dateOfBirth:str,originalBirthTime:str,la
             presence = { k: {planet: max(presence[k][planet], presence_new[k][planet]) for planet in presence[k]} for k in presence}
         
         i = i+1    
-        if (step == datetime.timedelta(seconds=0)):
-            break
-        current += step
 
     for bhava in presence:
         if not (bhava_start <= bhava <= bhava_end):

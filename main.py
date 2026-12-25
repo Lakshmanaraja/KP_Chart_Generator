@@ -1,5 +1,7 @@
 from fastapi import FastAPI,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import logging
+import time
 
 from routers.chart import router as chart_router
 from routers.btr import router as btr_router
@@ -16,6 +18,25 @@ from routers.moon_movement import router as moon_movement_router
 # load_dotenv()
 
 app = FastAPI() 
+request_logger = logging.getLogger("uvicorn.access")
+
+
+@app.middleware("http")
+async def log_http_request(request, call_next):
+    started = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        request_logger.info(
+            "%s %s status=%s duration_ms=%.1f",
+            request.method,
+            request.url.path,
+            status,
+            (time.perf_counter() - started) * 1000,
+        )
 
 
 # --- CORS for Lovable frontend ---
