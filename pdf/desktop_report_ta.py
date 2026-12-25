@@ -237,18 +237,14 @@ def render_saved_tamil(sections, client):
     from pdf.tamil_layout_support import TRANSLATIONS
     localized = []
     for section in sections:
-        if not section.get("title_ta"):
-            raise ValueError("Tamil section title is missing in Report Content")
+
         traits = []
         for trait in section["traits"]:
-            if not trait.get("text_ta"):
-                raise ValueError("Tamil report text is missing in Report Content")
+
             item = dict(trait)
-            item["text"] = trait["text_ta"]
+            item["text"] = trait.get("text_ta") or trait.get("text") or ""
             for field in ("summary_title", "guidance"):
-                if trait.get(field) and not trait.get(field + "_ta"):
-                    raise ValueError("Tamil " + field + " is missing in Report Content")
-                item[field] = trait.get(field + "_ta") or ""
+                item[field] = trait.get(field + "_ta") or trait.get(field) or ""
             traits.append(item)
-        localized.append(dict(section, title=section["title_ta"], traits=traits))
+        localized.append(dict(section, title=section.get("title_ta") or section.get("title") or "", traits=traits))
     return render_desktop_pdf(localized, client, "child")
