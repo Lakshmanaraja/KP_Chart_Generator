@@ -1494,7 +1494,11 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
         else None
     )
     if request.language == "ta" and kind in {"marriage", "child-birth", "property-guidance"}:
-        from pdf.prediction_report_ta import render_tamil_prediction_cover, render_tamil_prediction_summary_pdf
+        from pdf.prediction_report_ta import (
+            render_tamil_prediction_analysis_pdf,
+            render_tamil_prediction_cover,
+            render_tamil_prediction_summary_pdf,
+        )
         client = {
             "name": request.name,
             "date_of_birth": request.date_of_birth,
@@ -1512,15 +1516,7 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
                 for page in PdfReader(BytesIO(summary_pdf)).pages:
                     writer.add_page(page)
             if request.part in {"all", "analysis"}:
-                analysis_pdf = _prediction_pdf_page(
-                    dba, transit, title, request.version, significators, generation_date,
-                    item_overrides=item_overrides,
-                    target_bhavas=target_bhavas,
-                    primary_bhava=target_bhavas[0],
-                    summary_title=summary_title,
-                    part="analysis",
-                    summary_items=core["summary"],
-                )
+                analysis_pdf = render_tamil_prediction_analysis_pdf(core["sections"], dba, kind, request.version)
                 for page in PdfReader(BytesIO(analysis_pdf)).pages:
                     writer.add_page(page)
             result = BytesIO()
@@ -1618,9 +1614,12 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                 generation_date,
             )
             if request.language == "ta":
-                from pdf.prediction_report_ta import render_tamil_prediction_summary_pdf
+                from pdf.prediction_report_ta import render_tamil_prediction_analysis_pdf, render_tamil_prediction_summary_pdf
                 summary_pdfs.append(render_tamil_prediction_summary_pdf(
                     core["summary"], core["dba"], cover_kind, report_request.version,
+                ))
+                analysis_pdfs.append(render_tamil_prediction_analysis_pdf(
+                    core["sections"], core["dba"], cover_kind, report_request.version,
                 ))
             else:
                 summary_pdfs.append(_prediction_pdf_page(
@@ -1629,12 +1628,12 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                     part="summary",
                     summary_items=core["summary"],
                 ))
-            analysis_pdfs.append(_prediction_pdf_page(
-                *common, target_bhavas=target_bhavas,
-                primary_bhava=target_bhavas[0], summary_title=summary_title,
-                part="analysis",
-                summary_items=core["summary"],
-            ))
+                analysis_pdfs.append(_prediction_pdf_page(
+                    *common, target_bhavas=target_bhavas,
+                    primary_bhava=target_bhavas[0], summary_title=summary_title,
+                    part="analysis",
+                    summary_items=core["summary"],
+                ))
 
         selected_parts = summary_pdfs + analysis_pdfs if request.part == "all" else (summary_pdfs if request.part == "summary" else analysis_pdfs)
         for pdf_bytes in selected_parts:
