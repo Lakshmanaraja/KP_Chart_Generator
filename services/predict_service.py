@@ -753,9 +753,9 @@ class MarriageSummaryRow(Flowable):
         self.is_dasa = item.get("kind") == "DBA (Dasa)"
         # Dasa supplies the larger timing context. Keep Bhukthi and Transit
         # visually prominent because they provide the more actionable window.
-        self.date_size = (9.5 if is_mobile else 10.5) if self.is_dasa else (11.5 if is_mobile else 12.5)
-        self.detail_size = (8.2 if is_mobile else 8.6) if self.is_dasa else (9.2 if is_mobile else 9.6)
-        self.height = self.date_size + self.detail_size + 22
+        self.date_size = (12.0 if is_mobile else 13.0) if not self.is_dasa else (11.2 if is_mobile else 12.2)
+        self.detail_size = (9.6 if is_mobile else 10.2) if not self.is_dasa else (9.2 if is_mobile else 9.8)
+        self.height = self.date_size + self.detail_size + 24
 
     def wrap(self, avail_width, avail_height):
         self.width = avail_width
@@ -764,17 +764,14 @@ class MarriageSummaryRow(Flowable):
     def draw(self):
         canvas = self.canv
         date_baseline = self.height - self.date_size - 3
-        tick_color = "#86EFAC" if self.is_dasa else self.item["tick_color"]
+        tick_color = self.item["tick_color"]
         canvas.setStrokeColor(colors.HexColor(tick_color))
-        canvas.setLineWidth(1.1 if self.is_dasa else 1.8)
+        canvas.setLineWidth(1.9)
         canvas.line(0, date_baseline + self.date_size * .25 + 2, 2.3, date_baseline + self.date_size * .25)
         canvas.line(2.3, date_baseline + self.date_size * .25, 6.8, date_baseline + self.date_size * .25 + 5)
-        date_color = (
-            "#64748B" if self.is_dasa or self.item.get("time_horizon") == "Past"
-            else "#0F172A"
-        )
+        date_color = "#475569" if self.item.get("time_horizon") == "Past" else "#0F172A"
         canvas.setFillColor(colors.HexColor(date_color))
-        date_font = "Helvetica" if self.is_dasa else "Helvetica-Bold"
+        date_font = "Helvetica-Bold"
         canvas.setFont(date_font, self.date_size)
         start_label = date.fromisoformat(self.item["start"]).strftime("%d-%m-%Y")
         end_label = date.fromisoformat(self.item["end"]).strftime("%d-%m-%Y")
@@ -784,17 +781,18 @@ class MarriageSummaryRow(Flowable):
         arrow_start = date_x + start_width + 5
         arrow_y = date_baseline + self.date_size * .35
         canvas.setStrokeColor(colors.HexColor("#334155"))
-        canvas.setLineWidth(.8)
+        canvas.setLineWidth(.9)
         canvas.line(arrow_start, arrow_y, arrow_start + 8, arrow_y)
         canvas.line(arrow_start + 5.5, arrow_y + 2.5, arrow_start + 8, arrow_y)
         canvas.line(arrow_start + 5.5, arrow_y - 2.5, arrow_start + 8, arrow_y)
         canvas.drawString(arrow_start + 12, date_baseline, end_label)
 
-        detail_y = 5
+        detail_y = 6
         horizon = self.item.get("time_horizon", "Future")
-        canvas.setFillColor(colors.HexColor("#94A3B8" if self.is_dasa else "#475569"))
-        canvas.setFont("Helvetica" if self.is_dasa else "Helvetica-Bold", self.detail_size)
-        detail = f"{self.item['planet']} · {self.item['kind']}"
+        canvas.setFillColor(colors.HexColor("#1E293B"))
+        canvas.setFont("Helvetica-Bold", self.detail_size)
+        kind_clean = str(self.item["kind"]).replace("DBA (", "").replace(")", "")
+        detail = f"{kind_clean} - {self.item['planet']}"
         canvas.drawString(0, detail_y, detail)
 
         # Dasa rows describe the larger cycle; their date horizon badge can
@@ -1274,7 +1272,7 @@ def _marriage_summary_story(
                 story.append(MarriageSummaryRow(row, is_mobile))
                 story.append(Spacer(1, 2.2 * mm if is_mobile else 2.8 * mm))
         if dasa_groups:
-            story.append(Paragraph("2. Dasa & Supporting Bhukthi", group_heading_style))
+            story.append(Paragraph("2. Dasa - Bhukthi", group_heading_style))
             for dasa, children in dasa_groups:
                 if dasa is not None:
                     story.append(MarriageSummaryRow(dasa, is_mobile))

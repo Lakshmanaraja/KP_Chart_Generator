@@ -286,93 +286,89 @@ def render_tamil_prediction_summary_pdf(
     def draw_single_row(row: dict[str, Any], y: float, accent_color: Color, section_label: str, indent: float = 0.0, is_child: bool = False) -> float:
         bottom = H - (12 * mm if is_mobile else 18 * mm)
         divider_color = rgb(226, 232, 240)
-        past_color = rgb(100, 116, 139)
+        past_color = rgb(71, 85, 105)
         dark_color = rgb(15, 23, 42)
-        dasa_tick = rgb(134, 239, 172)
-        dasa_detail = rgb(148, 163, 184)
-        detail_dark = rgb(71, 85, 105)
+        detail_dark = rgb(30, 41, 59)
         arrow_color = rgb(51, 65, 85)
 
         is_dasa = row.get("kind") == "DBA (Dasa)"
-        date_size = (9.2 if is_mobile else 10.2) if is_dasa else (10.2 if is_mobile else 11.2)
-        detail_size = (7.8 if is_mobile else 8.4) if is_dasa else (8.6 if is_mobile else 9.2)
-        row_h = date_size + detail_size + (24 if is_mobile else 26)
+        date_size = (11.2 if is_mobile else 12.6) if not is_dasa else (10.6 if is_mobile else 12.0)
+        detail_size = (9.4 if is_mobile else 10.2) if not is_dasa else (9.0 if is_mobile else 9.8)
+        row_h = date_size + detail_size + (25 if is_mobile else 28)
         if y + row_h > bottom:
             c.showPage()
             y = new_page_header(section_label, accent_color)
 
         rx = M + indent
         date_baseline = H - (y + date_size + 3)
-        tick_col = dasa_tick if is_dasa else accent_color
-        c.setStrokeColor(tick_col)
-        c.setLineWidth(1.2 if is_dasa else 1.8)
+        c.setStrokeColor(accent_color)
+        c.setLineWidth(1.9)
         ty = date_baseline + date_size * 0.25
-        c.line(rx, ty + 2, rx + 2.3, ty)
-        c.line(rx + 2.3, ty, rx + 6.8, ty + 5)
+        c.line(rx, ty + 2.2, rx + 2.5, ty)
+        c.line(rx + 2.5, ty, rx + 7.2, ty + 5.4)
 
         horizon_raw = str(row.get("time_horizon", "Future"))
-        date_col = past_color if (is_dasa or horizon_raw == "Past") else dark_color
-        bold_date = not is_dasa
+        date_col = past_color if horizon_raw == "Past" else dark_color
         start_label = _fmt_date_ta(row.get("start", ""))
         end_label = _fmt_date_ta(row.get("end", ""))
-        date_x = rx + 12
-        paint(c, start_label, date_x, date_baseline, date_size, bold_date, date_col)
-        start_w = measure(start_label, date_size, bold_date)
+        date_x = rx + 12.5
+        paint(c, start_label, date_x, date_baseline, date_size, True, date_col)
+        start_w = measure(start_label, date_size, True)
         arrow_start = date_x + start_w + 5
         arrow_y = date_baseline + date_size * 0.35
         c.setStrokeColor(arrow_color)
-        c.setLineWidth(0.8)
+        c.setLineWidth(0.9)
         c.line(arrow_start, arrow_y, arrow_start + 8, arrow_y)
         c.line(arrow_start + 5.5, arrow_y + 2.5, arrow_start + 8, arrow_y)
         c.line(arrow_start + 5.5, arrow_y - 2.5, arrow_start + 8, arrow_y)
-        paint(c, end_label, arrow_start + 12, date_baseline, date_size, bold_date, date_col)
+        paint(c, end_label, arrow_start + 12, date_baseline, date_size, True, date_col)
 
         detail_y = H - (y + row_h - 8.5)
         planet_raw = str(row.get("planet", ""))
         planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
         kind_raw = str(row.get("kind", ""))
         kind_ta = KIND_TA.get(kind_raw, kind_raw)
-        paint(c, f"{planet_ta} · {kind_ta}", rx, detail_y, detail_size, not is_dasa, dasa_detail if is_dasa else detail_dark)
+        paint(c, f"{kind_ta} - {planet_ta}", rx, detail_y, detail_size, True, detail_dark)
 
         if not is_dasa:
             horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
             if horizon_ta:
-                paint(c, horizon_ta, M + cw, detail_y, 7.2 if is_mobile else 8.0, False, MUTED, "right")
+                paint(c, horizon_ta, M + cw, detail_y, 7.6 if is_mobile else 8.4, False, MUTED, "right")
 
         div_y = H - (y + row_h)
         c.setStrokeColor(divider_color)
         c.setLineWidth(0.5)
         c.line(rx, div_y, M + cw, div_y)
-        return y + row_h + (2.2 * mm if is_child else 3.2 * mm)
+        return y + row_h + (2.6 * mm if is_child else 3.6 * mm)
 
     def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color):
         y = new_page_header(section_label, accent_color)
         if not rows:
-            paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9 if is_mobile else 10, False, MUTED)
+            paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9.5 if is_mobile else 10.5, False, MUTED)
             return
         bottom = H - (12 * mm if is_mobile else 18 * mm)
         transits, dasa_groups = _group_summary_items(rows)
-        sub_pt = 9.0 if is_mobile else 10.0
+        sub_pt = 9.8 if is_mobile else 11.0
 
         if transits:
             paint(c, "1. கோசாரம் (Transits)", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
-            y += sub_pt * 1.45 + 2.5 * mm
+            y += sub_pt * 1.45 + 3 * mm
             for row in transits:
                 y = draw_single_row(row, y, accent_color, section_label)
-            y += 4.5 * mm
+            y += 5 * mm
 
         if dasa_groups:
             if y + 18 * mm > bottom:
                 c.showPage()
                 y = new_page_header(section_label, accent_color)
-            paint(c, "2. திசை / புத்தி (Dasa & Supporting Bhukthi)", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
-            y += sub_pt * 1.45 + 2.5 * mm
+            paint(c, "2. திசை - புத்தி", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
+            y += sub_pt * 1.45 + 3 * mm
             for dasa, children in dasa_groups:
                 if dasa is not None:
                     y = draw_single_row(dasa, y, accent_color, section_label)
                 for child in children:
                     y = draw_single_row(child, y, accent_color, section_label, indent=5 * mm if dasa is not None else 0.0, is_child=dasa is not None)
-                y += 3 * mm
+                y += 3.5 * mm
 
     green_items = [r for r in items if r.get("tick_color") == "#16A34A"]
     orange_items = [r for r in items if r.get("tick_color") != "#16A34A"]
@@ -423,22 +419,24 @@ def render_tamil_prediction_analysis_pdf(
     c = TamilCanvas(buf, pagesize=(W, H))
 
     def start_page(show_title: bool = False) -> float:
-        c.setFillColor(BG)
+        c.setFillColor(SURFACE)
         c.rect(0, 0, W, H, stroke=0, fill=1)
-        yy = 10 * mm if is_mobile else 16 * mm
+        yy = 11 * mm if is_mobile else 16 * mm
         if show_title:
             t_pt = 13 if is_mobile else 16
             for line in lines_for(title, t_pt, cw, bold=True):
                 paint(c, line, W / 2, H - yy - t_pt * 0.85, t_pt, True, ACCENT, "center")
-                yy += t_pt * 1.4
-            yy += 1.5 * mm
+                yy += t_pt * 1.45
+            yy += 2.5 * mm
             ref_pt = 7.8 if is_mobile else 9
             for line in lines_for("ஜோதிடர் குறிப்புக்காக. வாடிக்கையாளர்கள் இப்பகுதியைத் தவிர்க்கலாம்.", ref_pt, cw, bold=False):
                 paint(c, line, M, H - yy - ref_pt * 0.85, ref_pt, False, MUTED)
-                yy += ref_pt * 1.35
-            yy += 1 * mm
-            paint(c, f"கணிப்புக் காலம்: {period_start} முதல் {period_end} வரை", M, H - yy - ref_pt * 0.85, ref_pt, True, TEXT)
-            yy += ref_pt * 1.6 + 2 * mm
+                yy += ref_pt * 1.4
+            yy += 2 * mm
+            box_h = 8.5 * mm if is_mobile else 9.5 * mm
+            _draw_card(c, H, M, yy, cw, box_h, r=1.5 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
+            paint(c, f"கணிப்புக் காலம்: {period_start} முதல் {period_end} வரை", W / 2, H - (yy + box_h / 2 + 2.6), 7.8 if is_mobile else 9, True, ACCENT, "center")
+            yy += box_h + 6 * mm
         return yy
 
     y = start_page(show_title=True)
@@ -451,61 +449,70 @@ def render_tamil_prediction_analysis_pdf(
 
     def draw_table_rows(rows: list[dict[str, Any]], heading: str):
         nonlocal y
-        ensure_space(12 * mm)
-        paint(c, heading, M, H - y - 7.5, 8 if is_mobile else 9, True, TEXT)
-        y += 5 * mm
+        ensure_space(16 * mm)
+        paint(c, heading, M, H - y - 8, 8.2 if is_mobile else 9.2, True, TEXT)
+        y += 5.5 * mm
         if not rows:
-            paint(c, "காலங்கள் இல்லை.", M + 2 * mm, H - y - 7, 7.5 if is_mobile else 8.5, False, MUTED)
-            y += 5 * mm
+            paint(c, "காலங்கள் இல்லை.", M + 2 * mm, H - y - 7.5, 7.6 if is_mobile else 8.5, False, MUTED)
+            y += 6 * mm
             return
-        row_h = 6.2 * mm if is_mobile else 6.8 * mm
-        col1 = M + 2 * mm
-        col2 = M + cw * 0.28
-        col3 = M + cw * 0.64
-        # Header bar
-        c.setFillColor(INFO_BG)
-        c.rect(M, H - y - row_h, cw, row_h, stroke=0, fill=1)
-        h_pt = 7.2 if is_mobile else 8.2
-        paint(c, "கிரகம்", col1, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-        paint(c, "முதல்", col2, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-        paint(c, "வரை", col3, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-        y += row_h
-        b_pt = 7.2 if is_mobile else 8.2
+        row_h = 7.0 * mm if is_mobile else 7.6 * mm
+        col1 = M + 2.5 * mm
+        col2 = M + cw * 0.30
+        col3 = M + cw * 0.65
+        h_pt = 7.6 if is_mobile else 8.4
+        b_pt = 7.6 if is_mobile else 8.4
+        divider_col = rgb(226, 232, 240)
+
+        def draw_thead():
+            nonlocal y
+            c.setFillColor(INFO_BG)
+            c.rect(M, H - y - row_h, cw, row_h, stroke=0, fill=1)
+            paint(c, "கிரகம்", col1, H - (y + row_h * 0.68), h_pt, True, ACCENT)
+            paint(c, "முதல்", col2, H - (y + row_h * 0.68), h_pt, True, ACCENT)
+            paint(c, "வரை", col3, H - (y + row_h * 0.68), h_pt, True, ACCENT)
+            y += row_h
+
+        draw_thead()
         for idx, row in enumerate(rows):
             if y + row_h > bottom:
                 c.showPage()
                 y = start_page(show_title=False)
-                c.setFillColor(INFO_BG)
-                c.rect(M, H - y - row_h, cw, row_h, stroke=0, fill=1)
-                paint(c, "கிரகம்", col1, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-                paint(c, "முதல்", col2, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-                paint(c, "வரை", col3, H - (y + row_h * 0.7), h_pt, True, ACCENT)
-                y += row_h
-            c.setFillColor(SURFACE if idx % 2 == 0 else BG)
+                draw_thead()
+            c.setFillColor(SURFACE if idx % 2 == 0 else rgb(248, 250, 252))
             c.rect(M, H - y - row_h, cw, row_h, stroke=0, fill=1)
             planet_raw = str(row.get("planet_name") or row.get("planet") or "")
             planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
-            paint(c, planet_ta, col1, H - (y + row_h * 0.7), b_pt, True, TEXT)
-            paint(c, _fmt_date_ta(row.get("start", "")), col2, H - (y + row_h * 0.7), b_pt, False, TEXT)
-            paint(c, _fmt_date_ta(row.get("end", "")), col3, H - (y + row_h * 0.7), b_pt, False, TEXT)
+            paint(c, planet_ta, col1, H - (y + row_h * 0.68), b_pt, True, TEXT)
+            paint(c, _fmt_date_ta(row.get("start", "")), col2, H - (y + row_h * 0.68), b_pt, False, TEXT)
+            paint(c, _fmt_date_ta(row.get("end", "")), col3, H - (y + row_h * 0.68), b_pt, False, TEXT)
+            c.setStrokeColor(divider_col)
+            c.setLineWidth(0.4)
+            c.line(M, H - y - row_h, M + cw, H - y - row_h)
             y += row_h
-        y += 2.5 * mm
+        y += 3.5 * mm
 
     def draw_dba_nodes(nodes: list[dict[str, Any]], depth: int = 0):
         nonlocal y
-        line_h = 5.4 * mm if is_mobile else 6 * mm
-        pt = 7.4 if is_mobile else 8.4
+        line_h = 6.2 * mm if is_mobile else 6.8 * mm
+        pt = 7.8 if is_mobile else 8.8
         for node in nodes:
-            ensure_space(line_h + 1 * mm)
-            indent = M + (depth * 4 * mm)
+            if depth == 0:
+                y += 1.5 * mm
+            ensure_space(line_h + 1.5 * mm)
+            indent = M + (depth * 4.5 * mm)
             planet_raw = str(node.get("planet", ""))
             planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
             level_raw = str(node.get("level", ""))
             level_ta = LEVEL_TA.get(level_raw, level_raw)
-            label = f"{planet_ta} ({level_ta})"
+            label = f"{level_ta} - {planet_ta}"
             if node.get("show_dates") and node.get("start") and node.get("end"):
-                label += f": {_fmt_date_ta(node['start'])} – {_fmt_date_ta(node['end'])}"
-            paint(c, label, indent, H - (y + line_h * 0.72), pt, depth == 0, ACCENT if depth == 0 else TEXT)
+                label += f"  :  {_fmt_date_ta(node['start'])} – {_fmt_date_ta(node['end'])}"
+            if depth > 0:
+                c.setStrokeColor(rgb(203, 213, 225))
+                c.setLineWidth(0.6)
+                c.line(indent - 2.2 * mm, H - y, indent - 2.2 * mm, H - y - line_h)
+            paint(c, label, indent, H - (y + line_h * 0.7), pt, depth == 0, ACCENT if depth == 0 else TEXT)
             y += line_h
             children = node.get("children") or node.get("bhuktis") or node.get("antaras") or []
             if children:
@@ -515,36 +522,43 @@ def render_tamil_prediction_analysis_pdf(
         bhava = sec.get("bhava")
         is_primary = sec.get("title") == "Primary Significator"
         sec_title_ta = f"பாவம் {bhava} — {'முதன்மை குறிப்பான்' if is_primary else 'துணை குறிப்பான்'}"
-        ensure_space(16 * mm)
-        s_pt = 11 if is_mobile else 12.5
-        paint(c, sec_title_ta, M, H - y - s_pt * 0.85, s_pt, True, ACCENT)
-        y += s_pt * 1.45
+        ensure_space(20 * mm)
+        s_pt = 11.2 if is_mobile else 12.8
+        c.setFillColor(ACCENT)
+        c.roundRect(M, H - y - 5.2 * mm, 1.6 * mm, 5.2 * mm, 0.8 * mm, stroke=0, fill=1)
+        paint(c, sec_title_ta, M + 3.5 * mm, H - y - s_pt * 0.85, s_pt, True, ACCENT)
+        y += s_pt * 1.45 + 1 * mm
         c.setStrokeColor(BORDER)
         c.setLineWidth(0.7)
         c.line(M, H - y, M + cw, H - y)
-        y += 3 * mm
+        y += 4 * mm
 
         for cat in sec.get("categories") or []:
             cat_ta = CATEGORY_TA.get(cat.get("category", ""), cat.get("label", ""))
             planets = [PLANETS_TA.get(p, p) for p in (cat.get("planets") or [])]
-            ensure_space(12 * mm)
-            paint(c, f"{cat_ta}: {', '.join(planets) if planets else 'இல்லை'}", M, H - y - 8, 8.8 if is_mobile else 10, True, STRONG_COLOR if is_primary else MOD_COLOR)
-            y += 5.5 * mm
+            ensure_space(16 * mm)
+            pill_h = 7 * mm if is_mobile else 8 * mm
+            pill_bg = STRONG_BG if is_primary else MOD_BG
+            pill_fg = STRONG_COLOR if is_primary else MOD_COLOR
+            _draw_card(c, H, M, y, cw, pill_h, r=1.5 * mm, fill=pill_bg, border=BORDER, shadow=False)
+            paint(c, f"{cat_ta}: {', '.join(planets) if planets else 'இல்லை'}", M + 3 * mm, H - (y + pill_h * 0.68), 8.6 if is_mobile else 9.6, True, pill_fg)
+            y += pill_h + 4 * mm
 
             transit = cat.get("transit") or {}
-            paint(c, "கோசாரம்", M, H - y - 8, 8.4 if is_mobile else 9.5, True, ACCENT)
-            y += 4.8 * mm
+            paint(c, "கோசாரம்", M, H - y - 8, 8.8 if is_mobile else 9.8, True, ACCENT)
+            y += 5.5 * mm
             draw_table_rows(transit.get("slow_moving") or [], "மெதுவாக நகரும் கிரகங்கள்")
             draw_table_rows(transit.get("other") or [], "பிற கிரகங்கள்")
 
             dba_tree = cat.get("dba") or []
             if dba_tree:
-                ensure_space(10 * mm)
-                paint(c, "தசை / புத்தி / அந்தரம்", M, H - y - 8, 8.4 if is_mobile else 9.5, True, ACCENT)
-                y += 5 * mm
+                ensure_space(14 * mm)
+                paint(c, "திசை - புத்தி - அந்தரம்", M, H - y - 8, 8.8 if is_mobile else 9.8, True, ACCENT)
+                y += 5.5 * mm
                 draw_dba_nodes(dba_tree, 0)
-                y += 2 * mm
-        y += 3 * mm
+                y += 3 * mm
+            y += 2 * mm
+        y += 5 * mm
 
     c.save()
     return buf.getvalue()
