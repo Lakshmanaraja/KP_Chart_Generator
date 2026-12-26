@@ -789,11 +789,21 @@ class MarriageSummaryRow(Flowable):
 
         detail_y = 6
         horizon = self.item.get("time_horizon", "Future")
-        canvas.setFillColor(colors.HexColor("#1E293B"))
+        kind_raw = str(self.item["kind"])
+        kind_clean = kind_raw.replace("DBA (", "").replace(")", "")
+        kind_colors = {
+            "Transit": "#15803D",
+            "DBA (Dasa)": "#072A7D",
+            "DBA (Bhukthi)": "#1E40AF",
+            "DBA (Antara)": "#0F766E",
+        }
+        kind_prefix = f"{kind_clean} - "
         canvas.setFont("Helvetica-Bold", self.detail_size)
-        kind_clean = str(self.item["kind"]).replace("DBA (", "").replace(")", "")
-        detail = f"{kind_clean} - {self.item['planet']}"
-        canvas.drawString(0, detail_y, detail)
+        canvas.setFillColor(colors.HexColor(kind_colors.get(kind_raw, "#1E293B")))
+        canvas.drawString(0, detail_y, kind_prefix)
+        prefix_w = canvas.stringWidth(kind_prefix, "Helvetica-Bold", self.detail_size)
+        canvas.setFillColor(colors.HexColor("#0F172A"))
+        canvas.drawString(prefix_w, detail_y, str(self.item["planet"]))
 
         # Dasa rows describe the larger cycle; their date horizon badge can
         # distract from the more actionable Bhukthi and Transit rows.
@@ -1267,12 +1277,12 @@ def _marriage_summary_story(
         from reportlab.platypus import Indenter
         transits, dasa_groups = _group_summary_items(rows)
         if transits:
-            story.append(Paragraph("1. Transits", group_heading_style))
+            story.append(Paragraph("Transits", group_heading_style))
             for row in transits:
                 story.append(MarriageSummaryRow(row, is_mobile))
                 story.append(Spacer(1, 2.2 * mm if is_mobile else 2.8 * mm))
         if dasa_groups:
-            story.append(Paragraph("2. Dasa - Bhukthi", group_heading_style))
+            story.append(Paragraph("Dasa - Bhukthi - Antara", group_heading_style))
             for dasa, children in dasa_groups:
                 if dasa is not None:
                     story.append(MarriageSummaryRow(dasa, is_mobile))

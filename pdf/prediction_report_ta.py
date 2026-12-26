@@ -68,6 +68,19 @@ KIND_TA = {
     "DBA (Antara)": "அந்தரம்",
 }
 
+KIND_COLORS = {
+    "Transit": rgb(21, 128, 61),        # forest green
+    "DBA (Dasa)": rgb(7, 42, 125),      # deep corporate blue
+    "DBA (Bhukthi)": rgb(30, 64, 175),  # royal blue
+    "DBA (Antara)": rgb(15, 118, 110),  # teal
+}
+
+LEVEL_COLORS = {
+    "Dasa": rgb(7, 42, 125),
+    "Bhukthi": rgb(30, 64, 175),
+    "Antara": rgb(15, 118, 110),
+}
+
 HORIZON_TA = {
     "Past": "கடந்த காலம்",
     "Active Window": "நடப்பு காலம்",
@@ -219,11 +232,11 @@ def render_tamil_prediction_cover(client: dict[str, Any], kind: str, version: st
     fy = H - (13 * mm if is_mobile else 22 * mm) - fh
     _draw_card(c, H, M, fy, cw, fh)
     paint(c, "அறிக்கையைத் தயாரித்தவர்", x, H - (fy + 6 * mm), 8.5 if is_mobile else 9.5, False, MUTED)
-    paint(c, "திரு லட்சுமண்", x, H - (fy + 12.5 * mm), 12.5 if is_mobile else 14, True, ACCENT)
+    paint(c, "திரு லஷ்மண்", x, H - (fy + 12.5 * mm), 12.5 if is_mobile else 14, True, ACCENT)
     paint(c, "Time Science ஆராய்ச்சியாளர் மற்றும் ஜோதிடர்", x, H - (fy + 18 * mm), 8 if is_mobile else 9.5, False, MUTED)
     for label, ay, url, primary in [
-        ("வாட்ஸ்அப்பில் பேசவும்", 23, "https://wa.me/919176600055", True),
-        ("இணையதளத்தைப் பார்வையிடவும்", 34.5, "https://timescience.org", False),
+        ("Chat on WhatsApp", 23, "https://wa.me/919176600055", True),
+        ("Visit Website", 34.5, "https://timescience.org", False),
     ]:
         top = fy + ay * mm
         btn_h = 10 * mm
@@ -328,7 +341,10 @@ def render_tamil_prediction_summary_pdf(
         planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
         kind_raw = str(row.get("kind", ""))
         kind_ta = KIND_TA.get(kind_raw, kind_raw)
-        paint(c, f"{kind_ta} - {planet_ta}", rx, detail_y, detail_size, True, detail_dark)
+        kind_prefix = f"{kind_ta} - "
+        kind_color = KIND_COLORS.get(kind_raw, detail_dark)
+        paint(c, kind_prefix, rx, detail_y, detail_size, True, kind_color)
+        paint(c, planet_ta, rx + measure(kind_prefix, detail_size, True), detail_y, detail_size, True, dark_color)
 
         if not is_dasa:
             horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
@@ -351,7 +367,7 @@ def render_tamil_prediction_summary_pdf(
         sub_pt = 9.8 if is_mobile else 11.0
 
         if transits:
-            paint(c, "1. கோசாரம் (Transits)", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
+            paint(c, "கோசாரம் (Transits)", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
             y += sub_pt * 1.45 + 3 * mm
             for row in transits:
                 y = draw_single_row(row, y, accent_color, section_label)
@@ -361,7 +377,7 @@ def render_tamil_prediction_summary_pdf(
             if y + 18 * mm > bottom:
                 c.showPage()
                 y = new_page_header(section_label, accent_color)
-            paint(c, "2. திசை - புத்தி", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
+            paint(c, "திசை - புத்தி - அந்தரம்", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
             y += sub_pt * 1.45 + 3 * mm
             for dasa, children in dasa_groups:
                 if dasa is not None:
@@ -505,14 +521,18 @@ def render_tamil_prediction_analysis_pdf(
             planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
             level_raw = str(node.get("level", ""))
             level_ta = LEVEL_TA.get(level_raw, level_raw)
-            label = f"{level_ta} - {planet_ta}"
+            level_prefix = f"{level_ta} - "
+            level_color = LEVEL_COLORS.get(level_raw, ACCENT)
+            rest = planet_ta
             if node.get("show_dates") and node.get("start") and node.get("end"):
-                label += f"  :  {_fmt_date_ta(node['start'])} – {_fmt_date_ta(node['end'])}"
+                rest += f"  :  {_fmt_date_ta(node['start'])} – {_fmt_date_ta(node['end'])}"
             if depth > 0:
                 c.setStrokeColor(rgb(203, 213, 225))
                 c.setLineWidth(0.6)
                 c.line(indent - 2.2 * mm, H - y, indent - 2.2 * mm, H - y - line_h)
-            paint(c, label, indent, H - (y + line_h * 0.7), pt, depth == 0, ACCENT if depth == 0 else TEXT)
+            text_y = H - (y + line_h * 0.7)
+            paint(c, level_prefix, indent, text_y, pt, True, level_color)
+            paint(c, rest, indent + measure(level_prefix, pt, True), text_y, pt, depth == 0, TEXT)
             y += line_h
             children = node.get("children") or node.get("bhuktis") or node.get("antaras") or []
             if children:
