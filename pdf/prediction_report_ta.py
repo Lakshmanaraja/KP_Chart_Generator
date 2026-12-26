@@ -253,145 +253,253 @@ def render_tamil_prediction_cover(client: dict[str, Any], kind: str, version: st
     return buf.getvalue()
 
 
+def _draw_calendar_icon(c: TamilCanvas, x: float, y_bottom: float, size: float, color: Color):
+    """Minimal vector calendar icon aligned next to date ranges."""
+    c.saveState()
+    c.setStrokeColor(color)
+    c.setLineWidth(0.75)
+    c.roundRect(x, y_bottom, size, size * 0.88, size * 0.14, stroke=1, fill=0)
+    # Header bar line
+    c.line(x, y_bottom + size * 0.6, x + size, y_bottom + size * 0.6)
+    # Top rings
+    c.line(x + size * 0.28, y_bottom + size * 0.78, x + size * 0.28, y_bottom + size)
+    c.line(x + size * 0.72, y_bottom + size * 0.78, x + size * 0.72, y_bottom + size)
+    c.restoreState()
+
+
+def _draw_pill_badge(c: TamilCanvas, text: str, right_x: float, y_center: float, pt: float, bg: Color, fg: Color, border: Color | None = None):
+    tw = measure(text, pt, True)
+    pad_x = 3.0 * mm
+    h = pt + 3.0 * mm
+    w = tw + 2 * pad_x
+    x = right_x - w
+    c.setFillColor(bg)
+    if border:
+        c.setStrokeColor(border)
+        c.setLineWidth(0.6)
+        c.roundRect(x, y_center - h / 2, w, h, h / 2, stroke=1, fill=1)
+    else:
+        c.roundRect(x, y_center - h / 2, w, h, h / 2, stroke=0, fill=1)
+    paint(c, text, x + w / 2, y_center - pt * 0.34, pt, True, fg, "center")
+    return w
+
+
 def render_tamil_prediction_summary_pdf(
     items: list[dict[str, Any]],
     dba: dict[str, Any],
     kind: str,
     version: str = "mobile",
+    generated_on: str | None = None,
 ) -> bytes:
-    """Render clean Tamil Strong (>70%) & Moderate (>50%) alignment window summary pages."""
+    """Render modern mobile card UI Strong (>70%) & Moderate (>50%) alignment window summary pages."""
     register()
     is_mobile = version == "mobile"
     W, H = (MOBILE_W, MOBILE_H) if is_mobile else A4
-    M = 6 * mm if is_mobile else 16 * mm
+    M = 5 * mm if is_mobile else 16 * mm
     cw = W - 2 * M
     _, title, _ = REPORT_COPY_TA.get(kind, REPORT_COPY_TA["marriage"])
     period_start = _fmt_date_ta(dba["from_date"])
     period_end = _fmt_date_ta((date.fromisoformat(dba["end_date_exclusive"]) - timedelta(days=1)).isoformat())
-    research_label = f"ஆய்வுக் காலம்: {period_start} முதல் {period_end} வரை"
+    research_label = f"ஆய்வுக் காலம்: {period_start} – {period_end}"
+    gen_label = f"உருவாக்கிய தேதி: {generated_on or datetime.now().strftime('%d-%m-%Y')}"
+
+    canvas_bg = rgb(248, 250, 252)      # #F8FAFC
+    navy_title = rgb(30, 58, 138)       # #1E3A8A
+    pill_border = rgb(203, 213, 225)    # #CBD5E1
+    card_border = rgb(226, 232, 240)    # #E2E8F0
+    date_slate = rgb(71, 85, 105)       # #475569
+    sub_date_slate = rgb(51, 65, 85)    # #334155
+    dark_title = rgb(15, 23, 42)        # #0F172A
+    status_green_bg = rgb(220, 252, 231)  # #DCFCE7
+    status_green_fg = rgb(21, 128, 61)    # #15803D
+    status_amber_bg = rgb(254, 249, 195)  # #FEF9C3
+    status_amber_fg = rgb(161, 98, 7)     # #A16207
+    sub_card_green_bg = rgb(240, 253, 244)  # #F0FDF4
+    sub_card_green_bar = rgb(22, 163, 74)   # #16A34A
+    sub_card_amber_bg = rgb(254, 252, 232)  # #FEFCE8
+    sub_card_amber_bar = rgb(212, 160, 23)  # #D4A017
+    status_past_bg = rgb(241, 245, 249)     # #F1F5F9
+    status_past_fg = rgb(100, 116, 139)     # #64748B
+    bottom = H - (12 * mm if is_mobile else 18 * mm)
 
     buf = BytesIO()
     c = TamilCanvas(buf, pagesize=(W, H))
 
+    def status_palette(horizon_raw: str, is_strong: bool):
+        if horizon_raw == "Past":
+            return status_past_bg, status_past_fg
+        if is_strong:
+            return status_green_bg, status_green_fg
+        return status_amber_bg, status_amber_fg
+
     def new_page_header(section_label: str, accent_color: Color) -> float:
-        c.setFillColor(SURFACE)
+        c.setFillColor(canvas_bg)
         c.rect(0, 0, W, H, stroke=0, fill=1)
-        y = 11 * mm if is_mobile else 16 * mm
-        t_pt = 14 if is_mobile else 18
+        # Safe-area top padding so timestamp is never clipped
+        y = 7.5 * mm if is_mobile else 14 * mm
+        gen_pt = 6.8 if is_mobile else 8.2
+        paint(c, gen_label, W / 2, H - y - gen_pt, gen_pt, False, MUTED, "center")
+        y += gen_pt + 4.5 * mm
+
+        t_pt = 14.5 if is_mobile else 18.5
         for line in lines_for(title, t_pt, cw, bold=True):
-            paint(c, line, W / 2, H - y - t_pt * 0.85, t_pt, True, ACCENT, "center")
-            y += t_pt * 1.45
-        y += 3.5 * mm
-        box_h = 9.5 * mm if is_mobile else 10.5 * mm
-        _draw_card(c, H, M, y, cw, box_h, r=1.5 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
-        rp_pt = 8.2 if is_mobile else 9.5
-        while rp_pt > 6.8 and measure(research_label, rp_pt, True) > cw - 6 * mm:
-            rp_pt -= 0.25
-        paint(c, research_label, W / 2, H - (y + box_h / 2 + rp_pt * 0.35), rp_pt, True, ACCENT, "center")
-        y += box_h + 6 * mm
+            paint(c, line, W / 2, H - y - t_pt * 0.85, t_pt, True, navy_title, "center")
+            y += t_pt * 1.4
+        y += 2.5 * mm
+
+        # Compact centered review-period pill badge
+        rp_pt = 7.4 if is_mobile else 8.8
+        while rp_pt > 6.2 and measure(research_label, rp_pt, False) > cw - 8 * mm:
+            rp_pt -= 0.2
+        pill_w = measure(research_label, rp_pt, False) + 7 * mm
+        pill_h = 6.6 * mm if is_mobile else 7.8 * mm
+        px = (W - pill_w) / 2
+        c.setFillColor(SURFACE)
+        c.setStrokeColor(pill_border)
+        c.setLineWidth(0.7)
+        c.roundRect(px, H - y - pill_h, pill_w, pill_h, pill_h / 2, stroke=1, fill=1)
+        paint(c, research_label, W / 2, H - (y + pill_h / 2 + rp_pt * 0.34), rp_pt, False, date_slate, "center")
+        y += pill_h + 6 * mm
+
+        # Section possibility heading (single line auto-fit)
         h_pt = 9.8 if is_mobile else 11.5
         while h_pt > 7.5 and measure(section_label, h_pt, True) > cw:
             h_pt -= 0.25
         paint(c, section_label, M, H - y - h_pt * 0.85, h_pt, True, accent_color)
-        y += h_pt * 1.4 + 4 * mm
+        y += h_pt * 1.45 + 3 * mm
         return y
 
-    def draw_single_row(row: dict[str, Any], y: float, accent_color: Color, section_label: str, indent: float = 0.0, is_child: bool = False) -> float:
-        bottom = H - (12 * mm if is_mobile else 18 * mm)
-        divider_color = rgb(226, 232, 240)
-        past_color = rgb(71, 85, 105)
-        dark_color = rgb(15, 23, 42)
-        detail_dark = rgb(30, 41, 59)
-        arrow_color = rgb(51, 65, 85)
-
-        is_dasa = row.get("kind") == "DBA (Dasa)"
-        date_size = (11.2 if is_mobile else 12.6) if not is_dasa else (10.6 if is_mobile else 12.0)
-        detail_size = (9.4 if is_mobile else 10.2) if not is_dasa else (9.0 if is_mobile else 9.8)
-        row_h = date_size + detail_size + (25 if is_mobile else 28)
-        if y + row_h > bottom:
+    def draw_transit_card(row: dict[str, Any], y: float, accent_color: Color, section_label: str, is_strong: bool) -> float:
+        card_h = 19.5 * mm if is_mobile else 21 * mm
+        if y + card_h > bottom:
             c.showPage()
             y = new_page_header(section_label, accent_color)
+        _draw_card(c, H, M, y, cw, card_h, r=3.2 * mm, fill=SURFACE, border=card_border, shadow=False)
 
-        rx = M + indent
-        date_baseline = H - (y + date_size + 3)
-        c.setStrokeColor(accent_color)
-        c.setLineWidth(1.9)
-        ty = date_baseline + date_size * 0.25
-        c.line(rx, ty + 2.2, rx + 2.5, ty)
-        c.line(rx + 2.5, ty, rx + 7.2, ty + 5.4)
+        pad_x = 4.2 * mm if is_mobile else 5.5 * mm
+        lx = M + pad_x
+        rx = M + cw - pad_x
+
+        # Top row: bold kind - planet on left, status pill badge on right
+        top_y = y + 6.6 * mm
+        planet_ta = PLANETS_TA.get(str(row.get("planet", "")), str(row.get("planet", "")))
+        kind_raw = str(row.get("kind", "Transit"))
+        kind_ta = KIND_TA.get(kind_raw, kind_raw)
+        title_pt = 10.2 if is_mobile else 11.2
+        kind_prefix = f"{kind_ta} - "
+        paint(c, kind_prefix, lx, H - top_y - 1, title_pt, True, KIND_COLORS.get(kind_raw, accent_color))
+        paint(c, planet_ta, lx + measure(kind_prefix, title_pt, True), H - top_y - 1, title_pt, True, dark_title)
 
         horizon_raw = str(row.get("time_horizon", "Future"))
-        date_col = past_color if horizon_raw == "Past" else dark_color
-        start_label = _fmt_date_ta(row.get("start", ""))
-        end_label = _fmt_date_ta(row.get("end", ""))
-        date_x = rx + 12.5
-        paint(c, start_label, date_x, date_baseline, date_size, True, date_col)
-        start_w = measure(start_label, date_size, True)
-        arrow_start = date_x + start_w + 5
-        arrow_y = date_baseline + date_size * 0.35
-        c.setStrokeColor(arrow_color)
-        c.setLineWidth(0.9)
-        c.line(arrow_start, arrow_y, arrow_start + 8, arrow_y)
-        c.line(arrow_start + 5.5, arrow_y + 2.5, arrow_start + 8, arrow_y)
-        c.line(arrow_start + 5.5, arrow_y - 2.5, arrow_start + 8, arrow_y)
-        paint(c, end_label, arrow_start + 12, date_baseline, date_size, True, date_col)
+        horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
+        if horizon_ta:
+            s_bg, s_fg = status_palette(horizon_raw, is_strong)
+            _draw_pill_badge(c, horizon_ta, rx, H - (top_y - 1.5), 6.6 if is_mobile else 7.6, s_bg, s_fg)
 
-        detail_y = H - (y + row_h - 8.5)
-        planet_raw = str(row.get("planet", ""))
-        planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
-        kind_raw = str(row.get("kind", ""))
-        kind_ta = KIND_TA.get(kind_raw, kind_raw)
-        kind_prefix = f"{kind_ta} - "
-        kind_color = KIND_COLORS.get(kind_raw, detail_dark)
-        paint(c, kind_prefix, rx, detail_y, detail_size, True, kind_color)
-        paint(c, planet_ta, rx + measure(kind_prefix, detail_size, True), detail_y, detail_size, True, dark_color)
+        # Bottom row: calendar icon + numeric date range
+        date_y = y + 14.0 * mm
+        icon_sz = 2.8 * mm if is_mobile else 3.2 * mm
+        _draw_calendar_icon(c, lx, H - date_y - 0.5, icon_sz, date_slate)
+        date_text = f"{_fmt_date_ta(row.get('start', ''))} → {_fmt_date_ta(row.get('end', ''))}"
+        paint(c, date_text, lx + icon_sz + 2.0 * mm, H - date_y, 8.6 if is_mobile else 9.6, False, date_slate)
 
-        if not is_dasa:
+        return y + card_h + (3.2 * mm if is_mobile else 3.8 * mm)
+
+    def draw_dasa_card(dasa: dict[str, Any] | None, children: list[dict[str, Any]], y: float, accent_color: Color, section_label: str, is_strong: bool) -> float:
+        pad = 3.8 * mm if is_mobile else 5 * mm
+        header_h = (12.5 * mm if is_mobile else 11 * mm) if dasa is not None else 0.0
+        sub_h = 17.5 * mm if is_mobile else 19 * mm
+        sub_gap = 2.8 * mm
+        total_h = pad + header_h + (len(children) * sub_h) + (max(0, len(children) - 1) * sub_gap) + (2.5 * mm if dasa is not None and children else 0) + pad
+        if y + total_h > bottom and total_h <= (bottom - 20 * mm):
+            c.showPage()
+            y = new_page_header(section_label, accent_color)
+        _draw_card(c, H, M, y, cw, total_h, r=3.2 * mm, fill=SURFACE, border=card_border, shadow=False)
+
+        inner_x = M + pad
+        inner_r = M + cw - pad
+        inner_w = cw - 2 * pad
+        cy = y + pad
+
+        if dasa is not None:
+            planet_ta = PLANETS_TA.get(str(dasa.get("planet", "")), str(dasa.get("planet", "")))
+            title_pt = 10.2 if is_mobile else 11.4
+            kind_prefix = "திசை - "
+            paint(c, kind_prefix, inner_x, H - (cy + 5.2 * mm), title_pt, True, KIND_COLORS["DBA (Dasa)"])
+            paint(c, planet_ta, inner_x + measure(kind_prefix, title_pt, True), H - (cy + 5.2 * mm), title_pt, True, dark_title)
+            d_range = f"{_fmt_date_ta(dasa.get('start', ''))} → {_fmt_date_ta(dasa.get('end', ''))}"
+            if is_mobile:
+                icon_sz = 2.6 * mm
+                _draw_calendar_icon(c, inner_x, H - (cy + 10.6 * mm), icon_sz, date_slate)
+                paint(c, d_range, inner_x + icon_sz + 1.8 * mm, H - (cy + 10.3 * mm), 8.0, False, date_slate)
+            else:
+                paint(c, d_range, inner_r, H - (cy + 5.2 * mm), 9.0, False, date_slate, "right")
+            cy += header_h + (2.5 * mm if children else 0)
+
+        sub_bg = sub_card_green_bg if is_strong else sub_card_amber_bg
+        sub_bar = sub_card_green_bar if is_strong else sub_card_amber_bar
+        for idx, child in enumerate(children):
+            sx = inner_x + (1.5 * mm if dasa is not None else 0)
+            sw = inner_w - (1.5 * mm if dasa is not None else 0)
+            _draw_card(c, H, sx, cy, sw, sub_h, r=2.2 * mm, fill=sub_bg, border=None, shadow=False)
+            c.setFillColor(sub_bar)
+            c.roundRect(sx, H - cy - sub_h, 1.2 * mm, sub_h, 0.6 * mm, stroke=0, fill=1)
+
+            slx = sx + 3.6 * mm
+            srx = sx + sw - 3.0 * mm
+            c_raw = str(child.get("kind", "DBA (Bhukthi)"))
+            c_kind_ta = KIND_TA.get(c_raw, c_raw)
+            c_planet_ta = PLANETS_TA.get(str(child.get("planet", "")), str(child.get("planet", "")))
+            c_pt = 9.4 if is_mobile else 10.4
+            c_prefix = f"{c_kind_ta} - "
+            paint(c, c_prefix, slx, H - (cy + 6.4 * mm), c_pt, True, KIND_COLORS.get(c_raw, accent_color))
+            paint(c, c_planet_ta, slx + measure(c_prefix, c_pt, True), H - (cy + 6.4 * mm), c_pt, True, dark_title)
+
+            horizon_raw = str(child.get("time_horizon", "Future"))
             horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
             if horizon_ta:
-                paint(c, horizon_ta, M + cw, detail_y, 7.6 if is_mobile else 8.4, False, MUTED, "right")
+                s_bg, s_fg = status_palette(horizon_raw, is_strong)
+                _draw_pill_badge(c, horizon_ta, srx, H - (cy + 5.2 * mm), 6.4 if is_mobile else 7.4, s_bg, s_fg)
 
-        div_y = H - (y + row_h)
-        c.setStrokeColor(divider_color)
-        c.setLineWidth(0.5)
-        c.line(rx, div_y, M + cw, div_y)
-        return y + row_h + (2.6 * mm if is_child else 3.6 * mm)
+            icon_sz = 2.6 * mm if is_mobile else 3.0 * mm
+            _draw_calendar_icon(c, slx, H - (cy + 13.0 * mm), icon_sz, sub_date_slate)
+            c_range = f"{_fmt_date_ta(child.get('start', ''))} → {_fmt_date_ta(child.get('end', ''))}"
+            paint(c, c_range, slx + icon_sz + 1.8 * mm, H - (cy + 12.6 * mm), 8.2 if is_mobile else 9.2, False, sub_date_slate)
 
-    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color):
+            cy += sub_h + (sub_gap if idx < len(children) - 1 else 0)
+
+        return y + total_h + (3.6 * mm if is_mobile else 4.5 * mm)
+
+    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color, is_strong: bool):
         y = new_page_header(section_label, accent_color)
         if not rows:
             paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9.5 if is_mobile else 10.5, False, MUTED)
             return
-        bottom = H - (12 * mm if is_mobile else 18 * mm)
         transits, dasa_groups = _group_summary_items(rows)
-        sub_pt = 9.8 if is_mobile else 11.0
+        sub_pt = 9.4 if is_mobile else 10.6
 
         if transits:
-            paint(c, "கோசாரம் (Transits)", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
-            y += sub_pt * 1.45 + 3 * mm
+            paint(c, "கோசாரம் (Transits)", M, H - y - sub_pt * 0.85, sub_pt, True, navy_title)
+            y += sub_pt * 1.45 + 2.8 * mm
             for row in transits:
-                y = draw_single_row(row, y, accent_color, section_label)
-            y += 5 * mm
+                y = draw_transit_card(row, y, accent_color, section_label, is_strong)
+            y += 3.5 * mm
 
         if dasa_groups:
-            if y + 18 * mm > bottom:
+            if y + 24 * mm > bottom:
                 c.showPage()
                 y = new_page_header(section_label, accent_color)
-            paint(c, "திசை - புத்தி - அந்தரம்", M, H - y - sub_pt * 0.85, sub_pt, True, ACCENT)
-            y += sub_pt * 1.45 + 3 * mm
+            paint(c, "திசை - புத்தி - அந்தரம்", M, H - y - sub_pt * 0.85, sub_pt, True, navy_title)
+            y += sub_pt * 1.45 + 2.8 * mm
             for dasa, children in dasa_groups:
-                if dasa is not None:
-                    y = draw_single_row(dasa, y, accent_color, section_label)
-                for child in children:
-                    y = draw_single_row(child, y, accent_color, section_label, indent=5 * mm if dasa is not None else 0.0, is_child=dasa is not None)
-                y += 3.5 * mm
+                y = draw_dasa_card(dasa, children, y, accent_color, section_label, is_strong)
 
     green_items = [r for r in items if r.get("tick_color") == "#16A34A"]
     orange_items = [r for r in items if r.get("tick_color") != "#16A34A"]
 
-    draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70%)", STRONG_COLOR)
+    draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70%)", STRONG_COLOR, True)
     c.showPage()
-    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50%)", MOD_COLOR)
+    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50%)", MOD_COLOR, False)
     c.save()
     return buf.getvalue()
 
