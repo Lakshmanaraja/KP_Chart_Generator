@@ -18,7 +18,7 @@ from routers.moon_movement import router as moon_movement_router
 # load_dotenv()
 
 app = FastAPI() 
-request_logger = logging.getLogger("uvicorn.access")
+request_logger = logging.getLogger("uvicorn.error")
 
 
 @app.middleware("http")

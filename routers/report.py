@@ -13,7 +13,9 @@ import base64
 import io
 import os
 import re
+import threading
 import time
+from contextlib import contextmanager
 
 router = APIRouter(prefix="/report", tags=["Report"])
 
@@ -54,8 +56,13 @@ def traits(req: ReportRequest = Depends(authorized_report_request)):
 @router.post("/api/character", dependencies=[Depends(auth)])
 def character_report(req: ReportRequest = Depends(authorized_report_request), format: str = Query("pdf", pattern="^(pdf|json)$")):
     try:
-        pdf = _pdf(req) if format == "pdf" else None
-        sections = _sections(req) if format == "json" else None
+        if format == "pdf":
+            with _pdf_render_slot():
+                pdf = _pdf(req)
+            sections = None
+        else:
+            pdf = None
+            sections = _sections(req)
     except NoTraitsFoundError:
         raise HTTPException(422, "No matching character traits for this chart")
     if format == "json":
@@ -72,6 +79,24 @@ def reload_rules():
 
 _SAMPLE_CACHE: dict[tuple[str, str, int], tuple[float, list[str]]] = {}
 _SAMPLE_TTL_SECONDS = 3600
+_PDF_RENDER_LIMIT = max(1, int(os.getenv("MAX_CONCURRENT_PDF_RENDERS", "1")))
+_PDF_RENDER_WAIT_SECONDS = max(1.0, float(os.getenv("PDF_RENDER_WAIT_SECONDS", "60")))
+_PDF_RENDER_SEMAPHORE = threading.BoundedSemaphore(_PDF_RENDER_LIMIT)
+
+
+@contextmanager
+def _pdf_render_slot():
+    """Limit concurrent PDF renders to prevent CPU/GIL/RAM exhaustion."""
+    if not _PDF_RENDER_SEMAPHORE.acquire(timeout=_PDF_RENDER_WAIT_SECONDS):
+        raise HTTPException(
+            status_code=503,
+            detail="PDF generator is busy. Please retry shortly.",
+            headers={"Retry-After": "10"},
+        )
+    try:
+        yield
+    finally:
+        _PDF_RENDER_SEMAPHORE.release()
 
 
 @router.get("/api/sample")
@@ -91,46 +116,58 @@ def sample_report_pages(
             headers={"Cache-Control": "public, max-age=3600"},
         )
 
-    req = ReportRequest(
-        language=language,
-        name="Anbu Selvan",
-        date_of_birth="2011-01-01",
-        time_of_birth="01:01:01",
-        latitude=11.7401,
-        longitude=78.9597,
-        timezone=5.5,
-        place="Kallakurichi, Tamil Nadu, India",
-        version="mobile",
-        text_source=text_source,
-        gender="male",
-    )
-    pdf_bytes = _pdf(req)
+    with _pdf_render_slot():
+        cached = _SAMPLE_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached and now - cached[0] < _SAMPLE_TTL_SECONDS:
+            return Response(
+                content=__import__("json").dumps({"language": language, "text_source": text_source, "pages": cached[1]}),
+                media_type="application/json",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+        req = ReportRequest(
+            language=language,
+            name="Anbu Selvan",
+            date_of_birth="2011-01-01",
+            time_of_birth="01:01:01",
+            latitude=11.7401,
+            longitude=78.9597,
+            timezone=5.5,
+            place="Kallakurichi, Tamil Nadu, India",
+            version="mobile",
+            text_source=text_source,
+            gender="male",
+        )
+        pdf_bytes = _pdf(req)
 
-    try:
-        import fitz  # PyMuPDF
-        from PIL import Image, ImageDraw
-    except ImportError as exc:
-        raise HTTPException(503, f"Sample image rendering dependency missing: {exc}")
+        try:
+            import fitz  # PyMuPDF
+            from PIL import Image, ImageDraw
+        except ImportError as exc:
+            raise HTTPException(503, f"Sample image rendering dependency missing: {exc}")
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    rendered: list[str] = []
-    try:
-        for index in range(min(pages, len(doc))):
-            pix = doc[index].get_pixmap(dpi=120, alpha=False)
-            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples).convert("RGBA")
-            overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
-            draw = ImageDraw.Draw(overlay)
-            w, h = img.size
-            draw.line([(0, 0), (w, h)], fill=(180, 190, 205, 90), width=1)
-            draw.line([(w, 0), (0, h)], fill=(180, 190, 205, 90), width=1)
-            combined = Image.alpha_composite(img, overlay).convert("RGB")
-            buf = io.BytesIO()
-            combined.save(buf, format="JPEG", quality=82, optimize=True)
-            rendered.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"))
-    finally:
-        doc.close()
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        rendered: list[str] = []
+        try:
+            for index in range(min(pages, len(doc))):
+                pix = doc[index].get_pixmap(dpi=120, alpha=False)
+                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples).convert("RGBA")
+                overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+                draw = ImageDraw.Draw(overlay)
+                w, h = img.size
+                draw.line([(0, 0), (w, h)], fill=(180, 190, 205, 90), width=1)
+                draw.line([(w, 0), (0, h)], fill=(180, 190, 205, 90), width=1)
+                combined = Image.alpha_composite(img, overlay).convert("RGB")
+                buf = io.BytesIO()
+                combined.save(buf, format="JPEG", quality=82, optimize=True)
+                rendered.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"))
+                combined.close()
+                overlay.close()
+                img.close()
+        finally:
+            doc.close()
 
-    _SAMPLE_CACHE[cache_key] = (now, rendered)
+        _SAMPLE_CACHE[cache_key] = (now, rendered)
     return Response(
         content=__import__("json").dumps({"language": language, "text_source": text_source, "pages": rendered}),
         media_type="application/json",

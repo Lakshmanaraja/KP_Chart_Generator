@@ -342,6 +342,7 @@ def _parents_note(d: _Doc):
     other_colors = [KIND["secondary"], KIND["low"], KIND["lowest"]]
 
     def measure(pt):
+        title_lines = wrap('மாறுபட்ட பண்புகளைப் புரிந்துகொள்வது', title_pt, content_w, True)
         primary = rich_wrap([
             ('உங்கள் குழந்தை அதிகமாகக் காட்டுவது ', False), ('முதன்மைப் பண்பு', True), (".", False),
         ], pt, sub_text_w)
@@ -350,24 +351,44 @@ def _parents_note(d: _Doc):
             ('காலத்துடன் மாறலாம்', True), (".", False),
         ], pt, sub_text_w - 4 * mm)
         both = rich_wrap([
-            ('இரு ', False), ('பண்புகளும் வலுவாக உள்ளன', True), (". எந்தச் சூழலில் என்பது ", False),
+            ('இரு ', False), ('பண்புகளும் வலுவாக உள்ளன.', True), (" எந்தச் சூழலில் என்பது ", False),
             ('கணிப்பது கடினம்', True), (' எந்தச் சூழலில் எது வெளிப்படும் என்பதை.', False),
         ], pt, sub_text_w)
         note_lead = rich_wrap([(PARENT_NOTE_LEAD, True)], pt + 0.75, content_w)
         note_body = rich_wrap([(PARENT_NOTE_BODY, False)], pt, content_w)
-        scenario_title_width = d.c.stringWidth('முதன்மை மற்றும் பிற பண்புகள்', "TamilBold", pt + 0.25)
-        a_height = (2 * sub_pad + LH(pt + 0.25) + 1.5 * mm + len(primary) * LH(pt)
+        badge_w = d.c.stringWidth('அரிது', "TamilBold", 7.5) + 4 * mm
+        dots_w = 2 * mm + 4 * 2.7 * mm
+        scenario_pt = min(pt + 0.25, 10.5)
+        while (
+            scenario_pt > 8.0
+            and (
+                d.c.stringWidth('முதன்மை மற்றும் பிற பண்புகள்', "TamilBold", scenario_pt) + dots_w > sub_text_w
+                or d.c.stringWidth('இரண்டும் முதன்மைப் பண்புகள்', "TamilBold", scenario_pt) + badge_w + 2 * mm > sub_text_w
+            )
+        ):
+            scenario_pt -= 0.25
+        scenario_title_width = d.c.stringWidth('முதன்மை மற்றும் பிற பண்புகள்', "TamilBold", scenario_pt)
+        legend_pt = min(8.5, pt - 1)
+        primary_lw = (4.4 * mm + 1.7 * mm + 1.2 * mm + d.c.stringWidth('முதன்மைப் பண்புகள்', "TamilBold", legend_pt) + 2.2 * mm)
+        other_lw = (4.4 * mm + len(other_colors) * 1.7 * mm + (len(other_colors) - 1) * mm
+                    + 1.2 * mm + d.c.stringWidth('பிற வகைப் பண்புகள்', "TamilBold", legend_pt) + 2.2 * mm)
+        stack_legend = primary_lw + other_lw + 2 * mm > content_w
+        legend_h = 16 * mm if stack_legend else 7 * mm
+        a_height = (2 * sub_pad + LH(scenario_pt) + 1.5 * mm + len(primary) * LH(pt)
                     + 1.5 * mm + len(secondary) * LH(pt))
-        b_height = 2 * sub_pad + LH(pt + 0.25) + 1.5 * mm + len(both) * LH(pt)
-        guidance_height = (2 * outer_pad + LH(title_pt) + 2 * mm + 7 * mm + 3 * mm
+        b_height = 2 * sub_pad + LH(scenario_pt) + 1.5 * mm + len(both) * LH(pt)
+        guidance_height = (2 * outer_pad + len(title_lines) * LH(title_pt) + 2 * mm + legend_h + 3 * mm
                            + a_height + 3 * mm + b_height)
         note_height = (2 * outer_pad + LH(title_pt) + 2 * mm + len(note_lead) * LH(pt + 0.75)
                        + 2.5 * mm + len(note_body) * LH(pt))
         return {
-            "primary": primary, "secondary": secondary, "both": both,
+            "title_lines": title_lines, "primary": primary, "secondary": secondary, "both": both,
             "note_lead": note_lead, "note_body": note_body,
-            "scenario_title_width": scenario_title_width, "a_height": a_height,
-            "b_height": b_height, "guidance_height": guidance_height, "note_height": note_height,
+            "scenario_pt": scenario_pt, "scenario_title_width": scenario_title_width,
+            "badge_w": badge_w, "legend_pt": legend_pt, "stack_legend": stack_legend,
+            "primary_lw": primary_lw, "other_lw": other_lw, "legend_h": legend_h,
+            "a_height": a_height, "b_height": b_height,
+            "guidance_height": guidance_height, "note_height": note_height,
         }
 
     pt = 10.5
@@ -382,10 +403,6 @@ def _parents_note(d: _Doc):
         d.c.roundRect(M + 0.9 * mm, H - top - height + 1.2 * mm,
                       accent_w, height - 2.4 * mm, 0.85 * mm, stroke=0, fill=1)
 
-    def legend_width(label, colors, font_pt):
-        return (4.4 * mm + len(colors) * 1.7 * mm + max(0, len(colors) - 1) * mm
-                + 1.2 * mm + d.c.stringWidth(label, "TamilBold", font_pt) + 2.2 * mm)
-
     def draw_legend_item(x, top, width, label, colors, bg, font_pt):
         d.card(x, top, width, 7 * mm, 3.5 * mm, False, bg)
         pill_x = x + 2.2 * mm
@@ -399,32 +416,36 @@ def _parents_note(d: _Doc):
     guidance_y = d.y
     draw_outer(guidance_y, measured["guidance_height"], SURFACE)
     top = guidance_y + outer_pad
-    d.text('மாறுபட்ட பண்புகளைப் புரிந்துகொள்வது', content_x, top + title_pt, title_pt, True, ACCENT)
-    top += LH(title_pt) + 2 * mm
+    for line in measured["title_lines"]:
+        d.text(line, content_x, top + title_pt, title_pt, True, ACCENT)
+        top += LH(title_pt)
+    top += 2 * mm
 
-    legend_pt = min(8.5, pt - 1)
-    while (legend_width('முதன்மைப் பண்புகள்', [KIND["primary"]], legend_pt)
-           + legend_width('பிற வகைப் பண்புகள்', other_colors, legend_pt) + 2 * mm > content_w
-           and legend_pt > 7.25):
-        legend_pt -= 0.25
-    primary_legend_w = legend_width('முதன்மைப் பண்புகள்', [KIND["primary"]], legend_pt)
-    other_legend_w = legend_width('பிற வகைப் பண்புகள்', other_colors, legend_pt)
-    draw_legend_item(content_x, top, primary_legend_w, 'முதன்மைப் பண்புகள்', [KIND["primary"]], soft_green, legend_pt)
-    draw_legend_item(content_x + primary_legend_w + 2 * mm, top, other_legend_w,
-                     'பிற வகைப் பண்புகள்', other_colors, soft_blue, legend_pt)
-    top += 10 * mm
+    legend_pt = measured["legend_pt"]
+    primary_legend_w = measured["primary_lw"]
+    other_legend_w = measured["other_lw"]
+    if measured["stack_legend"]:
+        draw_legend_item(content_x, top, primary_legend_w, 'முதன்மைப் பண்புகள்', [KIND["primary"]], soft_green, legend_pt)
+        draw_legend_item(content_x, top + 9 * mm, other_legend_w,
+                         'பிற வகைப் பண்புகள்', other_colors, soft_blue, legend_pt)
+    else:
+        draw_legend_item(content_x, top, primary_legend_w, 'முதன்மைப் பண்புகள்', [KIND["primary"]], soft_green, legend_pt)
+        draw_legend_item(content_x + primary_legend_w + 2 * mm, top, other_legend_w,
+                         'பிற வகைப் பண்புகள்', other_colors, soft_blue, legend_pt)
+    top += measured["legend_h"] + 3 * mm
 
     # Scenario A: soft green nested card with inline category pills.
+    scenario_pt = measured["scenario_pt"]
     d.card(content_x, top, content_w, measured["a_height"], 3 * mm, False, soft_green)
-    d.text('முதன்மை மற்றும் பிற பண்புகள்', sub_text_x, top + sub_pad + pt + 0.25,
-           pt + 0.25, True, TEXT)
+    d.text('முதன்மை மற்றும் பிற பண்புகள்', sub_text_x, top + sub_pad + scenario_pt,
+           scenario_pt, True, TEXT)
     pill_x = sub_text_x + measured["scenario_title_width"] + 2 * mm
     for color in [KIND["primary"], *other_colors]:
         d.c.setFillColor(color)
         d.c.roundRect(pill_x, H - top - sub_pad - 0.2 * mm - 3.2 * mm,
                       1.7 * mm, 3.2 * mm, 0.8 * mm, stroke=0, fill=1)
         pill_x += 2.7 * mm
-    body_top = top + sub_pad + LH(pt + 0.25) + 1.5 * mm
+    body_top = top + sub_pad + LH(scenario_pt) + 1.5 * mm
     body_top = draw_rich(d, measured["primary"], sub_text_x, body_top, pt) + 1.5 * mm
     d.c.setFillColor(ACCENT)
     d.c.circle(sub_text_x + 0.8 * mm, H - body_top - 1.4 * mm, 0.65 * mm, stroke=0, fill=1)
@@ -433,15 +454,15 @@ def _parents_note(d: _Doc):
 
     # Scenario B: warm nested card and a compact Uncommon badge.
     d.card(content_x, top, content_w, measured["b_height"], 3 * mm, False, soft_warm)
-    d.text('இரண்டும் முதன்மைப் பண்புகள்', sub_text_x, top + sub_pad + pt + 0.25,
-           pt + 0.25, True, TEXT)
-    badge_w = d.c.stringWidth('அரிது', "TamilBold", 7.5) + 4 * mm
+    d.text('இரண்டும் முதன்மைப் பண்புகள்', sub_text_x, top + sub_pad + scenario_pt,
+           scenario_pt, True, TEXT)
+    badge_w = measured["badge_w"]
     badge_x = sub_text_x + sub_text_w - badge_w
     d.c.setFillColor(amber_bg)
     d.c.roundRect(badge_x, H - top - sub_pad + 0.5 * mm - 5 * mm,
                   badge_w, 5 * mm, 2.5 * mm, stroke=0, fill=1)
     d.text('அரிது', badge_x + 2 * mm, top + sub_pad + 3.0 * mm, 7.5, True, amber)
-    body_top = top + sub_pad + LH(pt + 0.25) + 1.5 * mm
+    body_top = top + sub_pad + LH(scenario_pt) + 1.5 * mm
     draw_rich(d, measured["both"], sub_text_x, body_top, pt)
 
     # Parent note: star accents, bold lead paragraph and a regular second paragraph.

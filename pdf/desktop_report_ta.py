@@ -108,8 +108,8 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     subtitle_lines = wrap(subtitle, 12, WIDTH - (12 * mm if prediction_cover else 0))
     for index, line in enumerate(subtitle_lines):
         d.text(line, W / 2, ty + 3 * mm + index * LH(12), 12, False, GREY, "center")
-    y = max(130 * mm, ty + 16 * mm + max(0, len(subtitle_lines) - 1) * LH(12))
-    d.text("குழந்தையின் விவரங்கள்", W / 2, y - 7 * mm, 9, True, GREY, "center")
+    y = max(132 * mm, ty + 20 * mm + max(0, len(subtitle_lines) - 1) * LH(12))
+    d.text("குழந்தையின் விவரங்கள்", W / 2, y - 11 * mm, 9, True, GREY, "center")
     for l in wrap(client.get("name", ""), 22, WIDTH, True):
         d.text(l, W / 2, y, 22, True, BODY, "center"); y += LH(22)
     rows = [('பிறந்த தேதி', client.get("date_of_birth")), ('பிறந்த நேரம்', client.get("time_of_birth")),
