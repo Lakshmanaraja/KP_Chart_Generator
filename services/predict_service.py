@@ -1310,6 +1310,20 @@ def _marriage_summary_story(
         Spacer(1, 3 * mm),
     ])
     append_tick_section("Moderate Alignment Windows (>50% possibility)", "#D4A017", orange_items, 5 * mm)
+    disclaimer_style = ParagraphStyle(
+        "PredictionDisclaimer", parent=small_style,
+        fontName="Helvetica", fontSize=7.4 if is_mobile else 8.2,
+        leading=9.6 if is_mobile else 10.6, textColor=colors.HexColor("#475569"),
+        backColor=colors.HexColor("#EFF6FF"), borderColor=colors.HexColor("#BFDBFE"),
+        borderWidth=0.6, borderPadding=6, spaceBefore=5 * mm,
+    )
+    story.append(Paragraph(
+        "<b>Disclaimer:</b> This report is provided for guidance based on astrological calculations. "
+        "Its accuracy depends on the accuracy of the Date of Birth, Time of Birth, Place of Birth, and "
+        "Time Zone provided. It should not be treated as a guarantee or a substitute for professional, "
+        "medical, or legal advice.",
+        disclaimer_style,
+    ))
     return story
 
 def _prediction_pdf_page(

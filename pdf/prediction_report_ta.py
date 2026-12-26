@@ -470,11 +470,11 @@ def render_tamil_prediction_summary_pdf(
 
         return y + total_h + (3.6 * mm if is_mobile else 4.5 * mm)
 
-    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color, is_strong: bool):
+    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color, is_strong: bool) -> float:
         y = new_page_header(section_label, accent_color)
         if not rows:
             paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9.5 if is_mobile else 10.5, False, MUTED)
-            return
+            return y + 12 * mm
         transits, dasa_groups = _group_summary_items(rows)
         sub_pt = 9.4 if is_mobile else 10.6
 
@@ -493,13 +493,35 @@ def render_tamil_prediction_summary_pdf(
             y += sub_pt * 1.45 + 2.8 * mm
             for dasa, children in dasa_groups:
                 y = draw_dasa_card(dasa, children, y, accent_color, section_label, is_strong)
+        return y
 
     green_items = [r for r in items if r.get("tick_color") == "#16A34A"]
     orange_items = [r for r in items if r.get("tick_color") != "#16A34A"]
 
     draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70%)", STRONG_COLOR, True)
     c.showPage()
-    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50%)", MOD_COLOR, False)
+    end_y = draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50%)", MOD_COLOR, False)
+
+    # Disclaimer card placed cleanly below the last card (or on a new page if full)
+    disclaimer_text = (
+        "பொறுப்புத் துறப்பு: இந்த அறிக்கை ஜோதிடக் கணக்கீடுகளின் அடிப்படையில் வழிகாட்டுதலுக்காக மட்டுமே "
+        "வழங்கப்படுகிறது. இதன் துல்லியம் வழங்கப்பட்ட பிறந்த தேதி, நேரம், இடம் மற்றும் நேர மண்டலத்தின் "
+        "துல்லியத்தைப் பொறுத்தது. இது உறுதியான கணிப்பு அல்லது தொழில்முறை, மருத்துவ, சட்ட ஆலோசனை அல்ல."
+    )
+    d_pt = 6.9 if is_mobile else 8.0
+    d_lines = lines_for(disclaimer_text, d_pt, cw - 7 * mm, bold=False)
+    d_h = len(d_lines) * (d_pt * 1.48) + 6 * mm
+    card_y = end_y + 4 * mm
+    if card_y + d_h > bottom:
+        c.showPage()
+        c.setFillColor(canvas_bg)
+        c.rect(0, 0, W, H, stroke=0, fill=1)
+        card_y = 14 * mm
+    _draw_card(c, H, M, card_y, cw, d_h, r=2.2 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
+    dy = card_y + 3.2 * mm + d_pt * 0.85
+    for line in d_lines:
+        paint(c, line, M + 3.5 * mm, H - dy, d_pt, False, date_slate)
+        dy += d_pt * 1.48
     c.save()
     return buf.getvalue()
 
