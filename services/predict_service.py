@@ -776,8 +776,8 @@ class MarriageSummaryRow(Flowable):
         canvas.setFillColor(colors.HexColor(date_color))
         date_font = "Helvetica" if self.is_dasa else "Helvetica-Bold"
         canvas.setFont(date_font, self.date_size)
-        start_label = date.fromisoformat(self.item["start"]).strftime("%d %b %Y")
-        end_label = date.fromisoformat(self.item["end"]).strftime("%d %b %Y")
+        start_label = date.fromisoformat(self.item["start"]).strftime("%d-%m-%Y")
+        end_label = date.fromisoformat(self.item["end"]).strftime("%d-%m-%Y")
         date_x = 12
         canvas.drawString(date_x, date_baseline, start_label)
         start_width = canvas.stringWidth(start_label, date_font, self.date_size)
@@ -1237,8 +1237,8 @@ def _marriage_summary_story(
         backColor=colors.HexColor("#EFF6FF"), borderColor=colors.HexColor("#BFDBFE"),
         borderWidth=.6, borderPadding=6, spaceAfter=3 * mm,
     )
-    research_start = date.fromisoformat(dba["from_date"]).strftime("%d %b %Y")
-    research_end_label = period_end.strftime("%d %b %Y")
+    research_start = date.fromisoformat(dba["from_date"]).strftime("%d-%m-%Y")
+    research_end_label = period_end.strftime("%d-%m-%Y")
     story.append(Paragraph(
         f"Research period: {research_start} to {research_end_label}",
         research_style,
@@ -1254,14 +1254,40 @@ def _marriage_summary_story(
             leading=body_size + 3, textColor=colors.HexColor(tick_color),
             spaceBefore=space_before, spaceAfter=2.5 * mm, keepWithNext=True,
         )
+        group_heading_style = ParagraphStyle(
+            f"PredictionGroup{label.replace(' ', '')}Heading", parent=small_style,
+            fontName="Helvetica-Bold", fontSize=body_size,
+            leading=body_size + 2, textColor=colors.HexColor("#072A7D"),
+            spaceBefore=3 * mm, spaceAfter=1.8 * mm, keepWithNext=True,
+        )
         story.append(Paragraph(label, heading_style))
         if not rows:
             story.append(Paragraph("No matching periods.", small_style))
             story.append(Spacer(1, 2 * mm))
             return
-        for row in rows:
-            story.append(MarriageSummaryRow(row, is_mobile))
-            story.append(Spacer(1, 2.2 * mm if is_mobile else 2.8 * mm))
+        from pdf.prediction_report_ta import _group_summary_items
+        from reportlab.platypus import Indenter
+        transits, dasa_groups = _group_summary_items(rows)
+        if transits:
+            story.append(Paragraph("1. Transits", group_heading_style))
+            for row in transits:
+                story.append(MarriageSummaryRow(row, is_mobile))
+                story.append(Spacer(1, 2.2 * mm if is_mobile else 2.8 * mm))
+        if dasa_groups:
+            story.append(Paragraph("2. Dasa & Supporting Bhukthi", group_heading_style))
+            for dasa, children in dasa_groups:
+                if dasa is not None:
+                    story.append(MarriageSummaryRow(dasa, is_mobile))
+                    story.append(Spacer(1, 2 * mm))
+                if children:
+                    if dasa is not None:
+                        story.append(Indenter(left=5 * mm))
+                    for child in children:
+                        story.append(MarriageSummaryRow(child, is_mobile))
+                        story.append(Spacer(1, 1.8 * mm if is_mobile else 2.4 * mm))
+                    if dasa is not None:
+                        story.append(Indenter(left=-5 * mm))
+                story.append(Spacer(1, 2 * mm))
 
     green_items = [row for row in items if row["tick_color"] == "#16A34A"]
     orange_items = [row for row in items if row["tick_color"] != "#16A34A"]
@@ -1426,7 +1452,7 @@ def _prediction_pdf_page(
             Paragraph(title, title_style),
             Paragraph("For Astrologer Reference. Clients may ignore this section.", reference_style),
             Paragraph(
-                f"Prediction window: {dba['from_date']} through {(date.fromisoformat(dba['end_date_exclusive']) - timedelta(days=1)).isoformat()}",
+                f"Prediction window: {date.fromisoformat(dba['from_date']).strftime('%d-%m-%Y')} through {(date.fromisoformat(dba['end_date_exclusive']) - timedelta(days=1)).strftime('%d-%m-%Y')}",
                 small_style,
             ),
             Spacer(1, 2 * mm),
@@ -1447,7 +1473,7 @@ def _prediction_pdf_page(
         story = [
             Paragraph(title, title_style),
             Paragraph(
-                f"Prediction window: {dba['from_date']} through {(date.fromisoformat(dba['end_date_exclusive']) - timedelta(days=1)).isoformat()}",
+                f"Prediction window: {date.fromisoformat(dba['from_date']).strftime('%d-%m-%Y')} through {(date.fromisoformat(dba['end_date_exclusive']) - timedelta(days=1)).strftime('%d-%m-%Y')}",
                 small_style,
             ),
             Spacer(1, 2 * mm),
@@ -1465,9 +1491,9 @@ def _prediction_pdf_page(
 
 def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_number: int) -> bytes:
     report_settings = {
-        "marriage": ((7, 3, 11), "Marriage Date - Analysis", "Marriage Date Prediction"),
-        "child-birth": ((5, 1, 9), "Child Birth - Analysis", "Child Birth Prediction"),
-        "property-guidance": ((4, 8, 12), "Property Guidance - Analysis", "Property Guidance Prediction"),
+        "marriage": ((7, 3, 11), "Prospect of Marriage - Analysis", "Prospect of Marriage"),
+        "child-birth": ((5, 1, 9), "Child Birth Prediction - Analysis", "Child Birth Prediction"),
+        "property-guidance": ((4, 8, 12), "Property Guidance - Analysis", "Property Guidance"),
     }
     target_bhavas, title, summary_title = report_settings.get(
         kind, ((bhava_number,), "Prediction Analysis", "Prediction")
