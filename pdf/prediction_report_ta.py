@@ -10,7 +10,7 @@ from reportlab.lib.colors import Color
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 
-from pdf.tamil_layout_support import TamilCanvas, lines_for, paint, register
+from pdf.tamil_layout_support import TamilCanvas, lines_for, measure, paint, register
 
 MOBILE_W, MOBILE_H = 95 * mm, 200 * mm
 LOGO = os.path.join(os.path.dirname(__file__), "logo.png")
@@ -234,7 +234,7 @@ def render_tamil_prediction_summary_pdf(
     c = TamilCanvas(buf, pagesize=(W, H))
 
     def new_page_header(section_label: str, accent_color: Color) -> float:
-        c.setFillColor(BG)
+        c.setFillColor(SURFACE)
         c.rect(0, 0, W, H, stroke=0, fill=1)
         y = 10 * mm if is_mobile else 16 * mm
         t_pt = 13.5 if is_mobile else 17
@@ -243,7 +243,7 @@ def render_tamil_prediction_summary_pdf(
             y += t_pt * 1.4
         y += 3 * mm
         box_h = 9 * mm if is_mobile else 10 * mm
-        _draw_card(c, H, M, y, cw, box_h, r=2 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
+        _draw_card(c, H, M, y, cw, box_h, r=1.5 * mm, fill=INFO_BG, border=INFO_BORDER, shadow=False)
         paint(c, research_label, W / 2, H - (y + box_h / 2 + 2.8), 8.2 if is_mobile else 9.5, True, ACCENT, "center")
         y += box_h + 5 * mm
         h_pt = 9.5 if is_mobile else 11.5
@@ -253,42 +253,81 @@ def render_tamil_prediction_summary_pdf(
         y += 2.5 * mm
         return y
 
-    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color, card_bg: Color):
+    def draw_rows(rows: list[dict[str, Any]], section_label: str, accent_color: Color):
         y = new_page_header(section_label, accent_color)
         if not rows:
             paint(c, "பொருந்தும் காலங்கள் இல்லை.", M, H - y - 10, 9 if is_mobile else 10, False, MUTED)
             return
         bottom = H - (12 * mm if is_mobile else 18 * mm)
-        card_h = 16 * mm if is_mobile else 18 * mm
-        gap = 2.8 * mm
+        divider_color = rgb(226, 232, 240)
+        past_color = rgb(100, 116, 139)
+        dark_color = rgb(15, 23, 42)
+        dasa_tick = rgb(134, 239, 172)
+        dasa_detail = rgb(148, 163, 184)
+        detail_dark = rgb(71, 85, 105)
+        arrow_color = rgb(51, 65, 85)
+
         for row in rows:
-            if y + card_h > bottom:
+            is_dasa = row.get("kind") == "DBA (Dasa)"
+            date_size = (8.8 if is_mobile else 9.8) if is_dasa else (10.2 if is_mobile else 11.2)
+            detail_size = (7.6 if is_mobile else 8.2) if is_dasa else (8.4 if is_mobile else 9.0)
+            row_h = date_size + detail_size + 18
+            if y + row_h > bottom:
                 c.showPage()
                 y = new_page_header(section_label, accent_color)
-            _draw_card(c, H, M, y, cw, card_h, r=2.5 * mm, fill=card_bg, border=BORDER, shadow=False)
-            # Accent left bar
-            c.setFillColor(accent_color)
-            c.roundRect(M, H - y - card_h, 1.8 * mm, card_h, 0.9 * mm, stroke=0, fill=1)
+
+            # Date row baseline (top line, matching English MarriageSummaryRow)
+            date_baseline = H - (y + date_size + 2)
+            tick_col = dasa_tick if is_dasa else accent_color
+            c.setStrokeColor(tick_col)
+            c.setLineWidth(1.1 if is_dasa else 1.8)
+            ty = date_baseline + date_size * 0.25
+            c.line(M, ty + 2, M + 2.3, ty)
+            c.line(M + 2.3, ty, M + 6.8, ty + 5)
+
+            horizon_raw = str(row.get("time_horizon", "Future"))
+            date_col = past_color if (is_dasa or horizon_raw == "Past") else dark_color
+            bold_date = not is_dasa
+            start_label = _fmt_date_ta(row.get("start", ""))
+            end_label = _fmt_date_ta(row.get("end", ""))
+            date_x = M + 12
+            paint(c, start_label, date_x, date_baseline, date_size, bold_date, date_col)
+            start_w = measure(start_label, date_size, bold_date)
+            arrow_start = date_x + start_w + 5
+            arrow_y = date_baseline + date_size * 0.35
+            c.setStrokeColor(arrow_color)
+            c.setLineWidth(0.8)
+            c.line(arrow_start, arrow_y, arrow_start + 8, arrow_y)
+            c.line(arrow_start + 5.5, arrow_y + 2.5, arrow_start + 8, arrow_y)
+            c.line(arrow_start + 5.5, arrow_y - 2.5, arrow_start + 8, arrow_y)
+            paint(c, end_label, arrow_start + 12, date_baseline, date_size, bold_date, date_col)
+
+            # Second line: planet · kind (+ horizon label on right for non-Dasa rows)
+            detail_y = H - (y + row_h - 6)
             planet_raw = str(row.get("planet", ""))
             planet_ta = PLANETS_TA.get(planet_raw, planet_raw)
             kind_raw = str(row.get("kind", ""))
             kind_ta = KIND_TA.get(kind_raw, kind_raw)
-            horizon_raw = str(row.get("time_horizon", ""))
-            horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
-            date_range = f"{_fmt_date_ta(row.get('start', ''))} – {_fmt_date_ta(row.get('end', ''))}"
-            px = M + 4.5 * mm
-            paint(c, f"{planet_ta} · {kind_ta}", px, H - (y + 5.8 * mm), 9.5 if is_mobile else 10.5, True, TEXT)
-            if horizon_ta:
-                paint(c, horizon_ta, M + cw - 3.5 * mm, H - (y + 5.8 * mm), 7.5 if is_mobile else 8.5, False, MUTED, "right")
-            paint(c, date_range, px, H - (y + 11.8 * mm), 8.5 if is_mobile else 9.5, False, MUTED)
-            y += card_h + gap
+            paint(c, f"{planet_ta} · {kind_ta}", M, detail_y, detail_size, not is_dasa, dasa_detail if is_dasa else detail_dark)
+
+            if not is_dasa:
+                horizon_ta = HORIZON_TA.get(horizon_raw, horizon_raw)
+                if horizon_ta:
+                    paint(c, horizon_ta, M + cw, detail_y, 7.2 if is_mobile else 8.0, False, MUTED, "right")
+
+            # Subtle divider at bottom of row
+            div_y = H - (y + row_h)
+            c.setStrokeColor(divider_color)
+            c.setLineWidth(0.5)
+            c.line(M, div_y, M + cw, div_y)
+            y += row_h + (2.0 * mm if is_mobile else 2.5 * mm)
 
     green_items = [r for r in items if r.get("tick_color") == "#16A34A"]
     orange_items = [r for r in items if r.get("tick_color") != "#16A34A"]
 
-    draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70% வாய்ப்பு)", STRONG_COLOR, STRONG_BG)
+    draw_rows(green_items, "வலுவான வாய்ப்பு காலங்கள் (>70% வாய்ப்பு)", STRONG_COLOR)
     c.showPage()
-    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50% வாய்ப்பு)", MOD_COLOR, MOD_BG)
+    draw_rows(orange_items, "மிதமான வாய்ப்பு காலங்கள் (>50% வாய்ப்பு)", MOD_COLOR)
     c.save()
     return buf.getvalue()
 
@@ -300,8 +339,8 @@ ANALYSIS_TITLE_TA = {
 }
 
 CATEGORY_TA = {
-    "location": "இடம்",
-    "cuspal_interlink": "கஸ்பல் இணைப்பு",
+    "location": "இருப்பு",
+    "cuspal_interlink": "பாவத்தொடர்பு",
 }
 
 LEVEL_TA = {
