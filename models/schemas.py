@@ -177,3 +177,27 @@ class ReportRequest(BaseModel):
     include_sk: bool = Field(True, description="Match the SK column")
 
 ReportRequest.model_rebuild()
+
+class MarriageMatchingPerson(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    date_of_birth: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time_of_birth: str = Field(..., pattern=r"^\d{2}:\d{2}(:\d{2})?$")
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    timezone: float = Field(5.5, ge=-14, le=14, description="UTC offset in hours")
+    place: Optional[str] = None
+    ayanamsa: str = "Lahiri"
+    gender: Optional[str] = Field(None, max_length=30)
+    extra_tags: Optional[List[str]] = None
+    chart: Optional[dict] = None
+
+
+class MarriageMatchingRequest(BaseModel):
+    person_a: MarriageMatchingPerson
+    person_b: MarriageMatchingPerson
+    language: str = Field("en", pattern="^(en|ta)$")
+    version: str = Field("mobile", pattern="^(mobile|desktop)$")
+    report_type: str = Field("marriage_matching", pattern=r"^[a-z0-9_-]{1,60}$")
+    topics: Optional[List[str]] = None
+    include_sn: bool = False
+    include_sk: bool = False

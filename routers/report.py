@@ -5,7 +5,9 @@ from fastapi import Depends, Header, HTTPException, Query
 from fastapi.security import APIKeyHeader
 from fastapi.responses import Response
 from database.seed_loader import load_mappings, reload_mappings
-from models.schemas import ReportRequest
+from models.schemas import MarriageMatchingRequest, ReportRequest
+from services.marriage_matching_service import build_marriage_matching_data
+from pdf.marriage_matching_report import render_marriage_matching_pdf
 from services.client_gender_service import resolve_report_gender
 
 from services.report_service import _sections, _pdf, _trait, _topics, NoTraitsFoundError
@@ -172,4 +174,20 @@ def sample_report_pages(
         content=__import__("json").dumps({"language": language, "text_source": text_source, "pages": rendered}),
         media_type="application/json",
         headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+@router.post("/api/marriage-matching", dependencies=[Depends(auth)])
+def marriage_matching_report(req: MarriageMatchingRequest, format: str = Query("pdf", pattern="^(pdf|json)$")):
+    data = build_marriage_matching_data(req)
+    if format == "json":
+        return data
+    with _pdf_render_slot():
+        pdf = render_marriage_matching_pdf(data, version=req.version)
+    a_slug = re.sub(r"[^a-z0-9]+", "-", req.person_a.name.lower()).strip("-") or "partner-1"
+    b_slug = re.sub(r"[^a-z0-9]+", "-", req.person_b.name.lower()).strip("-") or "partner-2"
+    fname = f"marriage-matching-{a_slug}-{b_slug}.pdf"
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
