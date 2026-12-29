@@ -46,11 +46,11 @@ MISMATCH_TEXT = rgb(153, 27, 27)
 
 CATEGORY_META: List[Tuple[str, str, Color, Color, Color, str]] = [
     ("strong", "Strong Matches", STRONG_COLOR, STRONG_BG, STRONG_TEXT,
-     "Traits that are strongly aligned (both Primary or both Secondary)."),
+     "Traits that are strongly aligned (both Primary, both Secondary, both Low, or Primary + Low)."),
     ("neutral", "Neutral Matches", NEUTRAL_COLOR, NEUTRAL_BG, NEUTRAL_TEXT,
-     "Traits that are Primary for one partner and Secondary for the other."),
+     "Traits that are Primary + Secondary or Secondary + Low between partners."),
     ("mismatch", "Mismatches", MISMATCH_COLOR, MISMATCH_BG, MISMATCH_TEXT,
-     "Primary traits in one partner that are absent in the other's Primary and Secondary profiles."),
+     "Primary traits in one partner that are absent in the other's Primary, Secondary, and Low profiles."),
 ]
 
 DISCLAIM_TEXT = (

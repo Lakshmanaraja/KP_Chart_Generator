@@ -62,29 +62,36 @@ def test_classification_rules_and_gender_independent_matching():
         "t4": _trait("4", "secondary", "He/She speaks softly in crowds.", "Social", "Soft Spoken"),
         "t5": _trait("5", "primary", "He/She loves outdoor sports.", "Lifestyle", "Sports Lover"),
         "t6": _trait("6", "secondary", "He/She reads before sleep.", "Habits", "Night Reader"),
+        "t7": _trait("7", "low", "He/She values quiet mornings.", "Routine", "Quiet Mornings"),
+        "t8": _trait("8", "low", "He/She likes creative crafts.", "Hobbies", "Crafty"),
+        "t9": _trait("9", "primary", "He/She prefers spicy food.", "Food", "Spicy Food"),
     }
     traits_b = {
         "t1": _trait("1", "primary", "He/She enjoys calm family time.", "Family", "Calm Family"),
         "t2": _trait("2", "secondary", "He/She prefers careful planning.", "Work", "Careful Planner"),
         "t3": _trait("3", "secondary", "He/She adapts quickly to change.", "Growth", "Adaptable"),
         "t4": _trait("4", "primary", "He/She speaks softly in crowds.", "Social", "Soft Spoken"),
-        "t5": _trait("5", "low", "He/She loves outdoor sports.", "Lifestyle", "Sports Lover"),
+        "t5": _trait("5", "low", "He/She loves outdoor sports.", "Lifestyle", "Sports Lover"), # Primary + Low -> Strong
+        "t7": _trait("7", "low", "He/She values quiet mornings.", "Routine", "Quiet Mornings"), # Both Low -> Strong
+        "t8": _trait("8", "secondary", "He/She likes creative crafts.", "Hobbies", "Crafty"), # Secondary + Low -> Neutral
+        "t9": _trait("9", "lowest", "He/She prefers spicy food.", "Food", "Spicy Food"), # Primary + lowest -> Mismatch
     }
     res = compare_marriage_traits(traits_a, traits_b, a, b, {})
-    assert res["summary"]["strong"] == 2
-    assert res["summary"]["neutral"] == 2
+    assert res["summary"]["strong"] == 4
+    assert res["summary"]["neutral"] == 3
     assert res["summary"]["mismatch"] == 1
 
     strong_details = {item["detail"] for g in res["strong"] for item in g["items"]}
-    assert strong_details == {"Both Primary", "Both Secondary"}
+    assert strong_details == {"Both Primary", "Both Secondary", "Both Low", "Arun: Primary · Divya: Low"}
 
     neutral_details = {item["detail"] for g in res["neutral"] for item in g["items"]}
     assert "Arun: Primary · Divya: Secondary" in neutral_details
     assert "Divya: Primary · Arun: Secondary" in neutral_details
+    assert "Divya: Secondary · Arun: Low" in neutral_details
 
     mismatch_items = [item for g in res["mismatch"] for item in g["items"]]
     assert mismatch_items[0]["detail"] == "Arun (Primary)"
-    assert mismatch_items[0]["summary_title"] == "Sports Lover"
+    assert mismatch_items[0]["summary_title"] == "Spicy Food"
 
 
 def test_fallback_to_character_assessment_when_marriage_matching_rows_missing():

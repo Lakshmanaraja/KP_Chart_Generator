@@ -2,10 +2,13 @@
 
 Classification rules:
   * Both primary            -> Strong Match ("Both Primary")
+  * Primary + Low           -> Strong Match
   * Both secondary          -> Strong Match ("Both Secondary")
+  * Both low                -> Strong Match ("Both Low")
   * Primary + Secondary     -> Neutral Match
-  * Primary + absent/low    -> Mismatch (attributed to the Primary holder)
-  * Secondary + absent/low  -> omitted
+  * Secondary + Low         -> Neutral Match
+  * Primary + absent/lowest -> Mismatch (attributed to the Primary holder)
+  * Secondary/Low + absent  -> omitted
 """
 from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
@@ -178,6 +181,18 @@ def compare_marriage_traits(
         row = topic_counts.setdefault(sec, {"strong": 0, "neutral": 0, "mismatch": 0})
         row[cat] += 1
 
+    matched_buckets = ("primary", "secondary", "low")
+    same_labels = {
+        "primary": (0, "both_primary", "Both Primary"),
+        "secondary": (2, "both_secondary", "Both Secondary"),
+        "low": (3, "both_low", "Both Low"),
+    }
+    pair_rules = {
+        frozenset(("primary", "low")): ("strong", 1, "Primary", "Low"),
+        frozenset(("primary", "secondary")): ("neutral", 0, "Primary", "Secondary"),
+        frozenset(("secondary", "low")): ("neutral", 1, "Secondary", "Low"),
+    }
+
     all_keys = set(traits_a.keys()) | set(traits_b.keys())
     for key in all_keys:
         a = traits_a.get(key)
@@ -187,43 +202,30 @@ def compare_marriage_traits(
         ref = a or b
         assert ref is not None
 
-        if ba == "primary" and bb == "primary":
+        if ba == bb and ba in same_labels:
+            prio, subkind, detail = same_labels[ba]
             strong_items.append({
                 **ref,
-                "priority": 0,
-                "subkind": "both_primary",
-                "detail": "Both Primary",
+                "priority": prio,
+                "subkind": subkind,
+                "detail": detail,
                 "text": personalize_pronouns(ref["raw_text"], "neutral"),
             })
             bump(ref["section"], "strong")
-        elif ba == "secondary" and bb == "secondary":
-            strong_items.append({
+        elif frozenset((ba, bb)) in pair_rules:
+            cat, prio, high_lbl, low_lbl = pair_rules[frozenset((ba, bb))]
+            a_is_higher = ba == high_lbl.lower()
+            first_name, second_name = (short_a, short_b) if a_is_higher else (short_b, short_a)
+            target = strong_items if cat == "strong" else neutral_items
+            target.append({
                 **ref,
-                "priority": 1,
-                "subkind": "both_secondary",
-                "detail": "Both Secondary",
+                "priority": prio,
+                "subkind": f"{ba}_{bb}",
+                "detail": f"{first_name}: {high_lbl} · {second_name}: {low_lbl}",
                 "text": personalize_pronouns(ref["raw_text"], "neutral"),
             })
-            bump(ref["section"], "strong")
-        elif ba == "primary" and bb == "secondary":
-            neutral_items.append({
-                **ref,
-                "priority": 0,
-                "subkind": "a_primary_b_secondary",
-                "detail": f"{short_a}: Primary · {short_b}: Secondary",
-                "text": personalize_pronouns(ref["raw_text"], "neutral"),
-            })
-            bump(ref["section"], "neutral")
-        elif ba == "secondary" and bb == "primary":
-            neutral_items.append({
-                **ref,
-                "priority": 1,
-                "subkind": "b_primary_a_secondary",
-                "detail": f"{short_b}: Primary · {short_a}: Secondary",
-                "text": personalize_pronouns(ref["raw_text"], "neutral"),
-            })
-            bump(ref["section"], "neutral")
-        elif ba == "primary" and bb not in ("primary", "secondary"):
+            bump(ref["section"], cat)
+        elif ba == "primary" and bb not in matched_buckets:
             mismatch_items.append({
                 **ref,
                 "priority": 0,
@@ -232,7 +234,7 @@ def compare_marriage_traits(
                 "text": personalize_pronouns(ref["raw_text"], person_a.gender),
             })
             bump(ref["section"], "mismatch")
-        elif bb == "primary" and ba not in ("primary", "secondary"):
+        elif bb == "primary" and ba not in matched_buckets:
             mismatch_items.append({
                 **ref,
                 "priority": 1,
