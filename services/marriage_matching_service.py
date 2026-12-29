@@ -163,6 +163,7 @@ def compare_marriage_traits(
     person_a: MarriageMatchingPerson,
     person_b: MarriageMatchingPerson,
     sec_ord_map: Dict[str, float],
+    include_lowest: bool = False,
 ) -> dict:
     """Compare pre-pronoun trait dicts and return grouped Strong / Neutral / Mismatch results."""
     name_a = person_a.name.strip()
@@ -181,7 +182,7 @@ def compare_marriage_traits(
         row = topic_counts.setdefault(sec, {"strong": 0, "neutral": 0, "mismatch": 0})
         row[cat] += 1
 
-    matched_buckets = ("primary", "secondary", "low")
+    matched_buckets = ("primary", "secondary", "low", "lowest") if include_lowest else ("primary", "secondary", "low")
     same_labels = {
         "primary": (0, "both_primary", "Both Primary"),
         "secondary": (2, "both_secondary", "Both Secondary"),
@@ -192,6 +193,11 @@ def compare_marriage_traits(
         frozenset(("primary", "secondary")): ("neutral", 0, "Primary", "Secondary"),
         frozenset(("secondary", "low")): ("neutral", 1, "Secondary", "Low"),
     }
+    if include_lowest:
+        same_labels["lowest"] = (5, "both_lowest", "Both Lowest")
+        pair_rules[frozenset(("primary", "lowest"))] = ("strong", 2, "Primary", "Lowest")
+        pair_rules[frozenset(("low", "lowest"))] = ("strong", 4, "Low", "Lowest")
+        pair_rules[frozenset(("secondary", "lowest"))] = ("neutral", 2, "Secondary", "Lowest")
 
     all_keys = set(traits_a.keys()) | set(traits_b.keys())
     for key in all_keys:
@@ -260,6 +266,7 @@ def compare_marriage_traits(
         "strong": _group_sections(strong_items, sec_ord_map),
         "neutral": _group_sections(neutral_items, sec_ord_map),
         "mismatch": _group_sections(mismatch_items, sec_ord_map),
+        "include_lowest": include_lowest,
     }
 
 
@@ -290,6 +297,6 @@ def build_marriage_matching_data(req: MarriageMatchingRequest, mappings: Optiona
     chart_b = _compute_chart(req.person_b)
     traits_a = _person_traits(chart_a, selected, req.topics, req.person_a.extra_tags, req.include_sn, req.include_sk)
     traits_b = _person_traits(chart_b, selected, req.topics, req.person_b.extra_tags, req.include_sn, req.include_sk)
-    result = compare_marriage_traits(traits_a, traits_b, req.person_a, req.person_b, sec_ord_map)
+    result = compare_marriage_traits(traits_a, traits_b, req.person_a, req.person_b, sec_ord_map, include_lowest=bool(req.include_sn or req.include_sk))
     result["report_type_used"] = used_report_type
     return result

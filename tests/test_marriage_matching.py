@@ -135,3 +135,29 @@ def test_pdf_renders_both_formats_without_prepared_by():
         assert "Divya Devi" in full_text
         assert "Report Prepared by" not in full_text
         assert "Strong Matches" in full_text
+
+def test_lowest_profile_rules_when_sn_or_sk_enabled():
+    a = _person("Arun Kumar", "male")
+    b = _person("Divya Devi", "female")
+    traits_a = {
+        "p_low": _trait("1", "primary", "He/She values punctuality.", "Habits", "Punctual"),
+        "s_low": _trait("2", "secondary", "He/She enjoys gardening.", "Hobbies", "Gardening"),
+        "l_low": _trait("3", "low", "He/She prefers tea over coffee.", "Food", "Tea"),
+        "ll_low": _trait("4", "lowest", "He/She collects stamps.", "Hobbies", "Stamps"),
+    }
+    traits_b = {
+        "p_low": _trait("1", "lowest", "He/She values punctuality.", "Habits", "Punctual"),
+        "s_low": _trait("2", "lowest", "He/She enjoys gardening.", "Hobbies", "Gardening"),
+        "l_low": _trait("3", "lowest", "He/She prefers tea over coffee.", "Food", "Tea"),
+        "ll_low": _trait("4", "lowest", "He/She collects stamps.", "Hobbies", "Stamps"),
+    }
+    res = compare_marriage_traits(traits_a, traits_b, a, b, {}, include_lowest=True)
+    assert res["summary"]["strong"] == 3
+    assert res["summary"]["neutral"] == 1
+    assert res["summary"]["mismatch"] == 0
+
+    strong_details = {item["detail"] for g in res["strong"] for item in g["items"]}
+    assert strong_details == {"Arun: Primary · Divya: Lowest", "Arun: Low · Divya: Lowest", "Both Lowest"}
+
+    neutral_details = {item["detail"] for g in res["neutral"] for item in g["items"]}
+    assert neutral_details == {"Arun: Secondary · Divya: Lowest"}

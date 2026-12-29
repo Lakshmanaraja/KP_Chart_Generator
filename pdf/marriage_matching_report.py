@@ -44,6 +44,19 @@ MISMATCH_COLOR = rgb(220, 38, 38)
 MISMATCH_BG = rgb(254, 226, 226)
 MISMATCH_TEXT = rgb(153, 27, 27)
 
+def _category_meta(include_lowest: bool = False) -> List[Tuple[str, str, Color, Color, Color, str]]:
+    if include_lowest:
+        return [
+            ("strong", "Strong Matches", STRONG_COLOR, STRONG_BG, STRONG_TEXT,
+             "Traits that are strongly aligned (both Primary, both Secondary, both Low, both Lowest, Primary + Low, Primary + Lowest, or Low + Lowest)."),
+            ("neutral", "Neutral Matches", NEUTRAL_COLOR, NEUTRAL_BG, NEUTRAL_TEXT,
+             "Traits that are Primary + Secondary, Secondary + Low, or Secondary + Lowest between partners."),
+            ("mismatch", "Mismatches", MISMATCH_COLOR, MISMATCH_BG, MISMATCH_TEXT,
+             "Primary traits in one partner that are absent in the other's Primary, Secondary, Low, and Lowest profiles."),
+        ]
+    return CATEGORY_META
+
+
 CATEGORY_META: List[Tuple[str, str, Color, Color, Color, str]] = [
     ("strong", "Strong Matches", STRONG_COLOR, STRONG_BG, STRONG_TEXT,
      "Traits that are strongly aligned (both Primary, both Secondary, both Low, or Primary + Low)."),
@@ -319,7 +332,9 @@ def _draw_overview(d: _CanvasDoc, data: dict, mobile: bool):
     guide_pt = 7.6 if mobile else 8.8
     d.text("How to Read This Report", d.m, d.y + 4, 9.5 if mobile else 11.5, True, TEXT)
     d.y += 5.5 * mm
-    for _, label, accent, _, _, desc in CATEGORY_META:
+    inc_low = bool(data.get("include_lowest"))
+    cat_meta = _category_meta(inc_low)
+    for _, label, accent, _, _, desc in cat_meta:
         dlines = _wrap(desc, guide_pt, d.cw - 11 * mm)
         gh = 3 * mm + 8.5 + _lh(guide_pt) * len(dlines) + 2.5 * mm
         d.ensure_space(gh)
@@ -479,7 +494,7 @@ def render_marriage_matching_pdf(data: dict, version: str = "mobile") -> bytes:
     doc = _CanvasDoc(buf, w, h, m, couple_label)
     _draw_cover(doc, data, mobile)
     _draw_overview(doc, data, mobile)
-    for key, heading, accent, pill_bg, pill_fg, desc in CATEGORY_META:
+    for key, heading, accent, pill_bg, pill_fg, desc in _category_meta(bool(data.get("include_lowest"))):
         _draw_category_section(doc, key, heading, accent, pill_bg, pill_fg, desc, data.get(key) or [], mobile)
     doc.c.save()
     return buf.getvalue()
