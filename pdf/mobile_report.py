@@ -140,7 +140,7 @@ def draw_sparkle(d: _Doc, cx, cy, radius, color=ACCENT):
 def report_title(text_source: str = "report") -> str:
     """Cover/PDF title: child reports get the parent-guide title."""
     if text_source == "marriage":
-        return "PROSPECT OF MARRIAGE REPORT"
+        return "Prospect of Marriage"
     if text_source == "child-birth":
         return "CHILD BIRTH PREDICTION REPORT"
     if text_source == "property-guidance":
@@ -163,8 +163,8 @@ def _fit(s, pt, width, bold=True, min_pt=7.0, tracking=0.0):
 def cover_copy(text_source: str = "report"):
     """(kicker, title, subtitle) for the cover title card."""
     if text_source == "marriage":
-        return ("MARRIAGE TIMING & PARTNER ALIGNMENT", "PROSPECT OF MARRIAGE REPORT",
-                "Key periods and partner insights")
+        return ("MARRIAGE TIMING", "Prospect of Marriage",
+                "Key periods for finding partner")
     if text_source == "child-birth":
         return ("CHILD BIRTH TIMING", "CHILD BIRTH PREDICTION REPORT",
                 "Timing indicators and family guidance")

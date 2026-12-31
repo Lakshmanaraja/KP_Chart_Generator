@@ -49,7 +49,7 @@ def wrap(s, pt, width, bold=False):
 def report_title(text_source: str = "report") -> str:
     """Cover/PDF title: child reports get the parent-guide title."""
     if text_source == "marriage":
-        return "PROSPECT OF MARRIAGE REPORT"
+        return "Prospect of Marriage"
     if text_source == "child-birth":
         return "CHILD BIRTH PREDICTION REPORT"
     if text_source == "property-guidance":
@@ -92,7 +92,7 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     ty = 95 * mm
     if text_source in {"marriage", "child-birth", "property-guidance"}:
         kicker = {
-            "marriage": "MARRIAGE TIMING & PARTNER ALIGNMENT",
+            "marriage": "MARRIAGE TIMING",
             "child-birth": "CHILD BIRTH TIMING",
             "property-guidance": "PROPERTY TIMING & OWNERSHIP",
         }[text_source]
@@ -100,7 +100,7 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     for l in wrap(report_title(text_source), 26, WIDTH, True):
         d.text(l, W / 2, ty, 26, True, BRAND, "center"); ty += LH(26)
     subtitle = {
-        "marriage": "Key periods and partner insights",
+        "marriage": "Key periods for finding partner",
         "child-birth": "Timing indicators and family guidance",
         "property-guidance": "Key periods for property matters",
     }.get(text_source, "Comprehensive Personality & Behavioural Blueprint")
