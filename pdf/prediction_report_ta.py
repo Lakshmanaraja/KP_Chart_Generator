@@ -526,6 +526,106 @@ def render_tamil_prediction_summary_pdf(
     return buf.getvalue()
 
 
+def render_tamil_prediction_faq_pdf(
+    faqs: list[dict[str, str]],
+    kind: str,
+    version: str = "mobile",
+) -> bytes:
+    """Render 'How to Read Your Summary (FAQ)' page immediately after Tamil summary pages."""
+    register()
+    is_mobile = version == "mobile"
+    W, H = (MOBILE_W, MOBILE_H) if is_mobile else A4
+    M = 6.5 * mm if is_mobile else 16 * mm
+    cw = W - 2 * M
+    bottom = H - (10 * mm if is_mobile else 16 * mm)
+
+    canvas_bg = rgb(248, 250, 252)
+    title_navy = rgb(15, 23, 42)
+    body_slate = rgb(51, 65, 85)
+    card_border = rgb(226, 232, 240)
+    strong_pill_bg = rgb(220, 252, 231)
+    strong_pill_fg = rgb(21, 128, 61)
+    mod_pill_bg = rgb(254, 243, 199)
+    mod_pill_fg = rgb(161, 98, 7)
+
+    buf = BytesIO()
+    c = TamilCanvas(buf, pagesize=(W, H))
+
+    title_pt = 11.2 if is_mobile else 15.0
+    sub_pt = 7.4 if is_mobile else 9.0
+    q_pt = 8.1 if is_mobile else 10.0
+    a_pt = 7.3 if is_mobile else 9.1
+    legend_pt = 6.8 if is_mobile else 8.4
+
+    def start_page(continued: bool = False) -> float:
+        c.setFillColor(canvas_bg)
+        c.rect(0, 0, W, H, stroke=0, fill=1)
+        y = 10 * mm if is_mobile else 16 * mm
+        heading = "சுருக்கப் பக்கத்தைப் புரிந்துகொள்ள" if not continued else "சுருக்கப் பக்கத்தைப் புரிந்துகொள்ள (தொடர்ச்சி)"
+        paint(c, heading, M, H - y - title_pt * 0.85, title_pt, True, ACCENT)
+        y += title_pt * 1.45
+        if not continued:
+            sub = "அடிக்கடி கேட்கப்படும் கேள்விகள் (FAQ)"
+            paint(c, sub, M, H - y - sub_pt * 0.85, sub_pt, False, MUTED)
+            y += sub_pt * 1.65
+
+            # Compact color legend bar matching the Summary pages
+            leg_h = 11.5 * mm if is_mobile else 10.5 * mm
+            _draw_card(c, H, M, y, cw, leg_h, r=2.2 * mm, fill=SURFACE, border=card_border, shadow=False)
+            if is_mobile:
+                # Stack two legend pills neatly on narrow mobile width
+                c.setFillColor(STRONG_COLOR)
+                c.circle(M + 4.2 * mm, H - (y + 3.4 * mm), 1.3 * mm, stroke=0, fill=1)
+                paint(c, "பச்சை: வலுவான வாய்ப்பு (>70%)", M + 7.2 * mm, H - (y + 4.4 * mm), legend_pt, True, strong_pill_fg)
+                c.setFillColor(MOD_COLOR)
+                c.circle(M + 4.2 * mm, H - (y + 8.0 * mm), 1.3 * mm, stroke=0, fill=1)
+                paint(c, "மஞ்சள்/ஆரஞ்சு: மிதமான வாய்ப்பு (>50%)", M + 7.2 * mm, H - (y + 9.0 * mm), legend_pt, True, mod_pill_fg)
+            else:
+                cy = y + leg_h * 0.5
+                c.setFillColor(STRONG_COLOR)
+                c.circle(M + 5 * mm, H - cy, 1.5 * mm, stroke=0, fill=1)
+                paint(c, "பச்சை: வலுவான வாய்ப்பு (>70%)", M + 8.5 * mm, H - cy - legend_pt * 0.32, legend_pt, True, strong_pill_fg)
+                x2 = M + cw * 0.49
+                c.setFillColor(MOD_COLOR)
+                c.circle(x2, H - cy, 1.5 * mm, stroke=0, fill=1)
+                paint(c, "மஞ்சள்/ஆரஞ்சு: மிதமான வாய்ப்பு (>50%)", x2 + 3.5 * mm, H - cy - legend_pt * 0.32, legend_pt, True, mod_pill_fg)
+            y += leg_h + (4 * mm if is_mobile else 5 * mm)
+        else:
+            y += 2.5 * mm
+        return y
+
+    y = start_page(continued=False)
+    pad_x = 3.5 * mm if is_mobile else 5 * mm
+    pad_y = 3.0 * mm if is_mobile else 4.0 * mm
+    gap = 2.6 * mm if is_mobile else 3.4 * mm
+    inner_w = cw - 2 * pad_x
+
+    for idx, item in enumerate(faqs, start=1):
+        q_text = f"{idx}. {item['question']}"
+        a_text = item["answer"]
+        q_lines = lines_for(q_text, q_pt, inner_w, bold=True)
+        a_lines = lines_for(a_text, a_pt, inner_w, bold=False)
+        q_lh = q_pt * 1.42
+        a_lh = a_pt * 1.48
+        card_h = pad_y * 2 + len(q_lines) * q_lh + 1.6 * mm + len(a_lines) * a_lh
+        if y + card_h > bottom:
+            c.showPage()
+            y = start_page(continued=True)
+        _draw_card(c, H, M, y, cw, card_h, r=2.6 * mm, fill=SURFACE, border=card_border, shadow=False)
+        cy = y + pad_y + q_pt * 0.85
+        for line in q_lines:
+            paint(c, line, M + pad_x, H - cy, q_pt, True, title_navy)
+            cy += q_lh
+        cy += 1.2 * mm
+        for line in a_lines:
+            paint(c, line, M + pad_x, H - cy, a_pt, False, body_slate)
+            cy += a_lh
+        y += card_h + gap
+
+    c.save()
+    return buf.getvalue()
+
+
 ANALYSIS_TITLE_TA = {
     "marriage": "Prospect of Marriage - பகுப்பாய்வு",
     "child-birth": "Child Birth Prediction - பகுப்பாய்வு",

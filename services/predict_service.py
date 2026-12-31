@@ -17,7 +17,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Flowable, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.platypus import Flowable, KeepTogether, LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from models.schemas import (
     PlanetLordSummaryRequest,
@@ -1326,6 +1326,86 @@ def _marriage_summary_story(
     ))
     return story
 
+
+def _prediction_faq_story(
+    faqs: list[dict[str, str]],
+    title_style,
+    small_style,
+    body_size: float,
+    is_mobile: bool,
+) -> list[Any]:
+    """Render 'How to Read Your Summary (FAQ)' page immediately after English summary pages."""
+    from xml.sax.saxutils import escape as xml_escape
+
+    faq_title_style = ParagraphStyle(
+        "PredictionFaqTitle", parent=title_style,
+        fontName="Helvetica-Bold", fontSize=12.5 if is_mobile else 15.5,
+        leading=15 if is_mobile else 18.5, textColor=colors.HexColor("#072A7D"),
+        alignment=0, spaceAfter=1.2 * mm,
+    )
+    faq_sub_style = ParagraphStyle(
+        "PredictionFaqSub", parent=small_style,
+        fontName="Helvetica", fontSize=7.8 if is_mobile else 9.2,
+        leading=10 if is_mobile else 12, textColor=colors.HexColor("#64748B"),
+        spaceAfter=3 * mm,
+    )
+    legend_style = ParagraphStyle(
+        "PredictionFaqLegend", parent=small_style,
+        fontName="Helvetica-Bold", fontSize=7.1 if is_mobile else 8.4,
+        leading=10 if is_mobile else 12, textColor=colors.HexColor("#334155"),
+        backColor=colors.HexColor("#F8FAFC"), borderColor=colors.HexColor("#CBD5E1"),
+        borderWidth=0.6, borderPadding=5 if is_mobile else 6,
+        spaceAfter=3.5 * mm,
+    )
+    q_style = ParagraphStyle(
+        "PredictionFaqQ", parent=small_style,
+        fontName="Helvetica-Bold", fontSize=7.8 if is_mobile else 9.4,
+        leading=10.2 if is_mobile else 12.2, textColor=colors.HexColor("#0F172A"),
+        spaceAfter=1.2 * mm,
+    )
+    a_style = ParagraphStyle(
+        "PredictionFaqA", parent=small_style,
+        fontName="Helvetica", fontSize=7.2 if is_mobile else 8.8,
+        leading=9.6 if is_mobile else 11.8, textColor=colors.HexColor("#334155"),
+    )
+
+    story: list[Any] = [
+        Paragraph("How to Read Your Summary", faq_title_style),
+        Paragraph("Frequently Asked Questions (FAQ)", faq_sub_style),
+    ]
+    if is_mobile:
+        legend_html = (
+            '<font color="#16A34A">&#9679;</font> <font color="#15803D">Green: Strong Alignment (&gt;70%)</font>'
+            '<br/>'
+            '<font color="#D4A017">&#9679;</font> <font color="#A16207">Amber/Gold: Moderate Alignment (&gt;50%)</font>'
+        )
+    else:
+        legend_html = (
+            '<font color="#16A34A">&#9679;</font> <font color="#15803D">Green: Strong Alignment (&gt;70%)</font>'
+            '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;'
+            '<font color="#D4A017">&#9679;</font> <font color="#A16207">Amber/Gold: Moderate Alignment (&gt;50%)</font>'
+        )
+    story.append(Paragraph(legend_html, legend_style))
+
+    for idx, item in enumerate(faqs, start=1):
+        card_html = [
+            Paragraph(f"{idx}. {xml_escape(item['question'])}", q_style),
+            Paragraph(xml_escape(item["answer"]), a_style),
+        ]
+        card = Table([[card_html]], colWidths=["100%"])
+        card.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+            ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#E2E8F0")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7 if is_mobile else 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7 if is_mobile else 10),
+            ("TOPPADDING", (0, 0), (-1, -1), 5 if is_mobile else 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5 if is_mobile else 7),
+        ]))
+        story.append(KeepTogether(card))
+        story.append(Spacer(1, 2.2 * mm if is_mobile else 2.8 * mm))
+    return story
+
+
 def _prediction_pdf_page(
     dba: dict[str, Any],
     transits: dict[str, Any],
@@ -1339,6 +1419,7 @@ def _prediction_pdf_page(
     summary_title: str = "Marriage Date Prediction",
     part: str = "all",
     summary_items: list[dict[str, Any]] | None = None,
+    report_kind: str | None = None,
 ) -> bytes:
     if part not in {"all", "summary", "analysis"}:
         raise ValueError("part must be all, summary, or analysis")
@@ -1485,12 +1566,18 @@ def _prediction_pdf_page(
             usable_width, body_size, cell, item_overrides,
             target_bhavas, primary_bhava,
         ))
+        faq_story: list[Any] = []
+        if report_kind and part in {"all", "summary"}:
+            from database.faq_loader import load_prediction_faqs
+            faq_items = load_prediction_faqs(report_kind, "en")
+            if faq_items:
+                faq_story = [PageBreak(), *_prediction_faq_story(faq_items, title_style, small_style, body_size, is_mobile)]
         if part == "summary":
-            story = summary_story
+            story = [*summary_story, *faq_story]
         elif part == "analysis":
             story = analysis_story
         else:
-            story = [*summary_story, PageBreak(), *analysis_story]
+            story = [*summary_story, *faq_story, PageBreak(), *analysis_story]
     else:
         story = [
             Paragraph(title, title_style),
@@ -1563,6 +1650,13 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
                 summary_pdf = render_tamil_prediction_summary_pdf(core["summary"], dba, kind, request.version)
                 for page in PdfReader(BytesIO(summary_pdf)).pages:
                     writer.add_page(page)
+                from database.faq_loader import load_prediction_faqs
+                from pdf.prediction_report_ta import render_tamil_prediction_faq_pdf
+                faq_items = load_prediction_faqs(kind, "ta")
+                if faq_items:
+                    faq_pdf = render_tamil_prediction_faq_pdf(faq_items, kind, request.version)
+                    for page in PdfReader(BytesIO(faq_pdf)).pages:
+                        writer.add_page(page)
             if request.part in {"all", "analysis"}:
                 analysis_pdf = render_tamil_prediction_analysis_pdf(core["sections"], dba, kind, request.version)
                 for page in PdfReader(BytesIO(analysis_pdf)).pages:
@@ -1581,6 +1675,7 @@ def create_prediction_pdf(request: PredictionReportRequest, kind: str, bhava_num
         summary_title=summary_title,
         part=request.part,
         summary_items=core["summary"],
+        report_kind=kind,
     )
     if request.part != "all":
         return prediction_pdf
@@ -1662,10 +1757,20 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                 generation_date,
             )
             if request.language == "ta":
-                from pdf.prediction_report_ta import render_tamil_prediction_analysis_pdf, render_tamil_prediction_summary_pdf
+                from database.faq_loader import load_prediction_faqs
+                from pdf.prediction_report_ta import (
+                    render_tamil_prediction_analysis_pdf,
+                    render_tamil_prediction_faq_pdf,
+                    render_tamil_prediction_summary_pdf,
+                )
                 summary_pdfs.append(render_tamil_prediction_summary_pdf(
                     core["summary"], core["dba"], cover_kind, report_request.version,
                 ))
+                faq_items = load_prediction_faqs(cover_kind, "ta")
+                if faq_items:
+                    summary_pdfs.append(render_tamil_prediction_faq_pdf(
+                        faq_items, cover_kind, report_request.version,
+                    ))
                 analysis_pdfs.append(render_tamil_prediction_analysis_pdf(
                     core["sections"], core["dba"], cover_kind, report_request.version,
                 ))
@@ -1675,6 +1780,7 @@ def create_combined_prediction_pdf(request: PredictionReportBatchRequest) -> byt
                     primary_bhava=target_bhavas[0], summary_title=summary_title,
                     part="summary",
                     summary_items=core["summary"],
+                    report_kind=cover_kind,
                 ))
                 analysis_pdfs.append(_prediction_pdf_page(
                     *common, target_bhavas=target_bhavas,
