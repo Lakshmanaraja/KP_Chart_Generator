@@ -28,17 +28,36 @@ def _tamil_font(font_name):
     return "TamilBold" if "Bold" in str(font_name) else "Tamil"
 
 
+import re
+
+_TOKEN_RE = re.compile(r"(\s+|[\u0b80-\u0bff]+|[^\s\u0b80-\u0bff]+)")
+
+
 def _shape_text(text, font_name, font_size):
-    """Shape text with HarfBuzz (via ReportLab) and return (shaped_str, width)."""
+    """Shape text with HarfBuzz (via ReportLab) per Tamil word run and return (shaped_str, width).
+
+    ReportLab's shapeFragWord mis-shapes Tamil ligatures when given a multi-word or
+    mixed Latin+Tamil string in a single call. Splitting into contiguous runs keeps
+    both Tamil shaping and Latin spacing exact.
+    """
     s = str(text)
     if not s:
         return "", 0.0
     if not _has_tamil(s):
         return s, pdfmetrics.stringWidth(s, font_name, font_size)
+    parts = []
+    total_w = 0.0
     with _SHAPE_LOCK:
-        raw_w = pdfmetrics.stringWidth(s, font_name, font_size)
-        res = shapeFragWord([raw_w, (ABag(fontName=font_name, fontSize=font_size), s)])
-    return res[1][1], float(res[0])
+        for tok in _TOKEN_RE.findall(s):
+            if not _has_tamil(tok):
+                parts.append(tok)
+                total_w += pdfmetrics.stringWidth(tok, font_name, font_size)
+            else:
+                raw_w = pdfmetrics.stringWidth(tok, font_name, font_size)
+                res = shapeFragWord([raw_w, (ABag(fontName=font_name, fontSize=font_size), tok)])
+                parts.append(res[1][1])
+                total_w += float(res[0])
+    return "".join(parts), total_w
 
 
 @lru_cache(maxsize=4096)
