@@ -40,10 +40,12 @@ def render_tamil_child(sections, client, mobile=True):
         return Paragraph(escape(str(text)).replace("\n", "<br/>"), style)
     story = [para("TIME SCIENCE", heading), Spacer(1, 16), para("உங்கள் குழந்தையைப் புரிந்துகொள்ளுங்கள் (Understanding Your Child)", heading),
              para("பெற்றோருக்கான வழிகாட்டி (A Guide for Parents)"), Spacer(1, 12), para(client["name"], heading)]
+    from pdf.cover_format import format_cover_dob, format_cover_tob
     labels = [("date_of_birth", "பிறந்த தேதி"), ("time_of_birth", "பிறந்த நேரம்"), ("place", "பிறந்த இடம்"), ("timezone", "நேர மண்டலம்")]
     for key, label in labels:
         if client.get(key):
-            story.append(para(label + " : " + str(client[key])))
+            val = format_cover_dob(client[key]) if key == "date_of_birth" else format_cover_tob(client[key]) if key == "time_of_birth" else str(client[key])
+            story.append(para(label + " : " + val))
     story.append(PageBreak())
     for i, section in enumerate(sections):
         story.append(para(translated[f"{i}.title"], heading))

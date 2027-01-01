@@ -191,10 +191,11 @@ def render_tamil_prediction_cover(client: dict[str, Any], kind: str, version: st
         paint(c, line, x, H - yy, s_pt, False, MUTED)
         yy += s_pt * 1.45
 
+    from pdf.cover_format import format_cover_dob, format_cover_tob
     # Card 2: Client metadata
     rows = [
-        ("பிறந்த தேதி", client.get("date_of_birth")),
-        ("பிறந்த நேரம்", client.get("time_of_birth")),
+        ("பிறந்த தேதி", format_cover_dob(client.get("date_of_birth"))),
+        ("பிறந்த நேரம்", format_cover_tob(client.get("time_of_birth"))),
         ("பிறந்த இடம்", client.get("place")),
         ("நேர மண்டலம்", client.get("timezone")),
     ]

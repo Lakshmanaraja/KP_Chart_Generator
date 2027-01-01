@@ -177,9 +177,10 @@ def _person_card_height(person: dict, w: float, mobile: bool) -> Tuple[float, Li
     val_pt = 8.2 if mobile else 9.5
     lbl_w = 24 * mm if mobile else 30 * mm
     name_lines = _wrap(person.get("name", ""), name_pt, inner, bold=True)
+    from pdf.cover_format import format_cover_dob, format_cover_tob
     raw_rows = [
-        ("Date of Birth", _fmt_date(person.get("date_of_birth", ""))),
-        ("Time of Birth", person.get("time_of_birth", "")),
+        ("Date of Birth", format_cover_dob(person.get("date_of_birth", ""))),
+        ("Time of Birth", format_cover_tob(person.get("time_of_birth", ""))),
         ("Place of Birth", person.get("place", "")),
         ("Timezone", person.get("timezone", "")),
     ]

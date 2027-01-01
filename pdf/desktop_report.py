@@ -111,7 +111,8 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     y = max(130 * mm, ty + 16 * mm + max(0, len(subtitle_lines) - 1) * LH(12))
     for l in wrap(client.get("name", ""), 22, WIDTH, True):
         d.text(l, W / 2, y, 22, True, BODY, "center"); y += LH(22)
-    rows = [("Date of Birth", client.get("date_of_birth")), ("Time of Birth", client.get("time_of_birth")),
+    from pdf.cover_format import format_cover_dob, format_cover_tob
+    rows = [("Date of Birth", format_cover_dob(client.get("date_of_birth"))), ("Time of Birth", format_cover_tob(client.get("time_of_birth"))),
             ("Place of Birth", client.get("place")), ("Timezone", client.get("timezone"))]
     rows = [(k, str(v)) for k, v in rows if v not in (None, "")]
     if rows:

@@ -112,7 +112,8 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     d.text("குழந்தையின் விவரங்கள்", W / 2, y - 11 * mm, 9, True, GREY, "center")
     for l in wrap(client.get("name", ""), 22, WIDTH, True):
         d.text(l, W / 2, y, 22, True, BODY, "center"); y += LH(22)
-    rows = [('பிறந்த தேதி', client.get("date_of_birth")), ('பிறந்த நேரம்', client.get("time_of_birth")),
+    from pdf.cover_format import format_cover_dob, format_cover_tob
+    rows = [('பிறந்த தேதி', format_cover_dob(client.get("date_of_birth"))), ('பிறந்த நேரம்', format_cover_tob(client.get("time_of_birth"))),
             ('பிறந்த இடம்', client.get("place")), ('நேர மண்டலம்', client.get("timezone"))]
     rows = [(k, str(v)) for k, v in rows if v not in (None, "")]
     if rows:

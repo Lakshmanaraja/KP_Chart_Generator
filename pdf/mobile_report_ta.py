@@ -215,8 +215,9 @@ def _cover(d: _Doc, client: dict, text_source: str = "report"):
     for l in sub_lines:
         y += spt
         d.text(l, x, y, spt, False, MUTED); y += LH(spt) - spt
+    from pdf.cover_format import format_cover_dob, format_cover_tob
     # Card 2: subject & metadata
-    rows = [('பிறந்த தேதி', client.get("date_of_birth")), ('பிறந்த நேரம்', client.get("time_of_birth")),
+    rows = [('பிறந்த தேதி', format_cover_dob(client.get("date_of_birth"))), ('பிறந்த நேரம்', format_cover_tob(client.get("time_of_birth"))),
             ('பிறந்த இடம்', client.get("place")), ('நேர மண்டலம்', client.get("timezone"))]
     rows = [(k, str(v)) for k, v in rows if v not in (None, "")]
     npt = 20
